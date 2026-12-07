@@ -24,7 +24,7 @@
  *   LCD I2C 20x4                           -> SDA GPIO21, SCL GPIO22
  *
  * Protokol (teks per baris, 115200 baud) — lihat juga esp32_link.py:
- *   Mini PC -> ESP32 : PING | STATUS | SERVO:<deg> | BEEP:<ms>:<n> | ALERT:<ms>
+ *   Mini PC -> ESP32 : PING | STATUS | SERVO:<deg> | BEEP:<ms>:<n> | ALERT:<ms> | BUZZ:ON | BUZZ:OFF
  *                      LCD:<b1>|<b2>|<b3>|<b4> | LCDCLR
  *   ESP32 -> Mini PC : READY:<nama> | PONG | ST:<ir1>:<ir2>:<btn>
  *                      EVT:IR1:<0|1> | EVT:IR2:<0|1> | EVT:BTN:<0|1> | ERR:<pesan>
@@ -48,8 +48,8 @@
 
 // ── Parameter ────────────────────────────────────
 const uint32_t SERIAL_BAUD        = 115200;  // Harus sama dengan ESP32_BAUD di config.py
-const uint8_t  LCD_COLS           = 16;
-const uint8_t  LCD_ROWS           = 2;
+const uint8_t  LCD_COLS           = 20;      // Harus sama dengan LCD_COLS / LCD_ROWS di config.py
+const uint8_t  LCD_ROWS           = 4;
 const uint16_t SERVO_MIN_US       = 500;     // Pulsa 0 derajat  (2.5% duty @50Hz)
 const uint16_t SERVO_MAX_US       = 2500;    // Pulsa 180 derajat (12.5% duty @50Hz)
 const uint32_t SERVO_SETTLE_MS    = 500;     // Waktu servo mencapai posisi sebelum sinyal dilepas
@@ -343,11 +343,11 @@ void checkPcTimeout() {
   if (pcOnline && millis() - lastPcMs > PC_TIMEOUT_MS) {
     pcOnline = false;
     lcdOverlay = true;
-    lcdWriteRow(0, "MINI PC OFFLINE!");
-    lcdWriteRow(1, "HUBUNGI PETUGAS ");
+    lcdWriteRow(0, "  MINI PC OFFLINE!  ");
+    lcdWriteRow(1, "  HUBUNGI PETUGAS   ");
     if (LCD_ROWS >= 4) {
-      lcdWriteRow(2, "PALANG TIDAK    ");
-      lcdWriteRow(3, "BERUBAH POSISI  ");
+      lcdWriteRow(2, "PALANG TIDAK BERUBAH");
+      lcdWriteRow(3, "       POSISI       ");
     }
   }
 }
@@ -369,8 +369,12 @@ void setup() {
   ESP32PWM::allocateTimer(0);
   gateServo.setPeriodHertz(50);
 
-  lcdLines[0] = padLine("GERBANG KELUAR");
-  lcdLines[1] = padLine("TUNGGU MINI PC..");
+  lcdLines[0] = padLine(" GERBANG KELUAR FT  ");
+  lcdLines[1] = padLine("  UNTIRTA CILEGON   ");
+  if (LCD_ROWS >= 4) {
+    lcdLines[2] = padLine("  MENUNGGU MINI PC  ");
+    lcdLines[3] = padLine("   MOHON TUNGGU...  ");
+  }
 
   delay(100);  // Beri waktu catu daya 5V modul I2C LCD stabil saat baru dicolok
   recoverI2cBus();

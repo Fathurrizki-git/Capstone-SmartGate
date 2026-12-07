@@ -285,7 +285,7 @@ class MJPEGHandler(BaseHTTPRequestHandler):
         rel_path = clean_path.lstrip('/')
         if rel_path in ('register', 'register/', 'daftar', 'daftar/'):
             rel_path = 'register.html'
-        elif not rel_path or rel_path in ('dashboard', 'trendline', 'vehicle-log', 'security', 'vehicles', 'login'):
+        elif not rel_path or rel_path in ('dashboard', 'trendline', 'vehicle-log', 'security', 'vehicles', 'hmi', 'login'):
             rel_path = 'index.html'
 
         full_path = os.path.normpath(os.path.join(WEB_DASHBOARD_DIR, rel_path))

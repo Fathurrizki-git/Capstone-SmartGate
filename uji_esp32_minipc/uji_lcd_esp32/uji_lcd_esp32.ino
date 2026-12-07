@@ -41,8 +41,8 @@ const uint8_t  MAX_ROWS         = 4;
 
 LiquidCrystal_I2C *lcd = nullptr;
 uint8_t  lcdAddr  = 0;
-uint8_t  lcdCols  = 16;          // Ukuran awal 16x2; Mini PC mengirim SIZE:20x4 untuk LCD 20x4
-uint8_t  lcdRows  = 2;
+uint8_t  lcdCols  = 20;          // Ukuran awal 20x4 (layar boot); Mini PC mengirim SIZE:16x2 / SIZE:20x4 sesuai --mode
+uint8_t  lcdRows  = 4;
 String   lcdLines[MAX_ROWS];
 bool     lcdOverlay = false;     // true saat layar menampilkan peringatan "Mini PC offline"
 

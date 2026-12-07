@@ -13,7 +13,7 @@ Hanya LCD: sensor IR, push button, servo, dan buzzer tidak dipakai.
 | Firmware di ESP32 | Mode 16x2 | Mode 20x4 |
 |---|---|---|
 | **Firmware uji** `uji_lcd_esp32.ino` | ✅ | ✅ |
-| Firmware gerbang `smart_gate_esp32.ino` (dikompilasi 16x2) | ✅ | ⚠️ baris 3–4 tidak tampil |
+| Firmware gerbang `smart_gate_esp32.ino` (dikompilasi 20x4) | ⚠️ teks terpotong (layar 20 kolom) | ✅ |
 
 Firmware uji disarankan: satu kali flash bisa menguji **kedua** ukuran (perintah `SIZE:16x2` / `SIZE:20x4`),
 dan ESP32 membalas setiap perintah LCD (`OK:LCD:<ms>`) sehingga pengiriman yang hilang langsung terdeteksi.

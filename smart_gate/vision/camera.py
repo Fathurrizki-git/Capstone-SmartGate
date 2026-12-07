@@ -64,18 +64,24 @@ def list_cameras(backend=None):
     ]
 
 
-def _candidate_indices():
-    """Urutan index yang dicoba: webcam sesuai CAMERA_NAME -> webcam fisik lain -> CAMERA_INDEX."""
-    cams = list_cameras()
+def _candidate_indices(backend=None, quiet=False, named_only=False):
+    """Urutan index yang dicoba: webcam sesuai CAMERA_NAME -> webcam fisik lain -> CAMERA_INDEX.
+    named_only=True: hanya webcam yang namanya cocok CAMERA_NAME (kosong jika tidak ada / CAMERA_NAME "")."""
+    cams = list_cameras(backend)
     wanted = str(getattr(config, 'CAMERA_NAME', '') or '').strip().lower()
     candidates = []
+
+    if named_only:
+        if not cams or not wanted:
+            return []
+        return [(c["index"], c["name"]) for c in cams if wanted in c["name"].lower()]
 
     if cams:
         if wanted:
             matched = [c for c in cams if wanted in c["name"].lower()]
             if matched:
                 candidates += [(c["index"], c["name"]) for c in matched]
-            else:
+            elif not quiet:
                 names = ", ".join(c["name"] for c in cams)
                 print(f"[WARN] Webcam '{config.CAMERA_NAME}' tidak ditemukan. Terdeteksi: {names}")
         candidates += [(c["index"], c["name"]) for c in cams if not c["virtual"]]
@@ -116,6 +122,7 @@ class CameraStream:
         self._frame_time = 0.0
         self._lock = threading.Lock()
         self._stop = threading.Event()
+        self._busy_warned = False  # Peringatan "webcam terdeteksi tapi sibuk" cukup dicetak sekali
 
         self._open()
         self._thread = threading.Thread(target=self._capture_loop, daemon=True)
@@ -127,27 +134,116 @@ class CameraStream:
 
     def _open(self) -> bool:
         """Buka Webcam USB (dipilih berdasarkan nama), format MJPG, dan resolusi dari config."""
-        backend = get_backend()
-        for idx, name in _candidate_indices():
-            cap = _open_capture(idx, backend)
-            if cap is None:
-                continue
+        primary = get_backend()
+        # Coba kombinasi (backend, pakai_mjpg). Jika frame murni nol semua (max == 0, bug driver MSMF/MJPG),
+        # otomatis lanjut mencoba DSHOW / YUY2 sampai mendapat gambar nyata.
+        attempts = [(primary, getattr(config, 'CAMERA_MJPG', True))]
+        if sys.platform.startswith('win'):
+            other = cv2.CAP_DSHOW if primary == cv2.CAP_MSMF else cv2.CAP_MSMF
+            attempts.append((other, getattr(config, 'CAMERA_MJPG', True)))
+            if getattr(config, 'CAMERA_MJPG', True):
+                attempts.append((primary, False))
+                attempts.append((other, False))
+        elif getattr(config, 'CAMERA_MJPG', True):
+            attempts.append((primary, False))
 
-            ret, test_frame = cap.read()
-            if ret and test_frame is not None:
-                self.cap = cap
-                self.index = idx
-                self.name = name or f"index {idx}"
-                self.resolution = (test_frame.shape[1], test_frame.shape[0])
-                print(f"[OK] Webcam aktif: {self.name} (index {idx}, {self.resolution[0]}x{self.resolution[1]}).")
-                if self.resolution != (config.CAMERA_WIDTH, config.CAMERA_HEIGHT):
-                    print(f"[WARN] Webcam tidak mendukung {config.CAMERA_WIDTH}x{config.CAMERA_HEIGHT}, "
-                          f"memakai resolusi maksimal kamera {self.resolution[0]}x{self.resolution[1]}.")
+        # Tahap 1: hanya webcam bernama CAMERA_NAME, dicoba di semua backend/format.
+        # Jika webcam itu TERDETEKSI tetapi gagal dibuka (sedang dipakai aplikasi lain, atau hanya frame hitam
+        # seperti NYK NEMESIS di DSHOW), JANGAN pindah diam-diam ke webcam lain: return False dan
+        # _capture_loop mencoba lagi tiap 2 detik. Tahap 2 (webcam fisik lain) hanya bila CAMERA_NAME tidak ada.
+        named_found = False
+        for stage in ('named', 'any'):
+            if stage == 'any' and named_found:
+                if not self._busy_warned:
+                    print(f"[WARN] Webcam '{config.CAMERA_NAME}' terdeteksi tetapi gagal dibuka / hanya frame hitam. "
+                          f"Tutup aplikasi lain yang memakai kamera (main.py, live_alpr lain, Camera, OBS, Zoom, browser). "
+                          f"Mencoba lagi tiap 2 detik...")
+                    self._busy_warned = True
+                return False
+            result = self._try_attempts(attempts, primary, named_only=(stage == 'named'))
+            if result is True:
                 return True
-            cap.release()
+            if stage == 'named' and result == 'found':
+                named_found = True
 
         print("[WARN] Webcam USB belum terdeteksi. Silakan periksa koneksi webcam atau perizinan kamera.")
         return False
+
+    def _try_attempts(self, attempts, primary, named_only):
+        """Coba semua kombinasi (backend, mjpg) untuk kandidat webcam.
+        Return True (kamera aktif), 'found' (ada kandidat tetapi gagal), atau False (tidak ada kandidat)."""
+        any_candidate = False
+        zero_fallback_cap = None
+        for a_idx, (backend, use_mjpg) in enumerate(attempts):
+            candidates = _candidate_indices(backend, quiet=(a_idx > 0 or self._busy_warned), named_only=named_only)
+            any_candidate = any_candidate or bool(candidates)
+            for idx, name in candidates:
+                cap = cv2.VideoCapture(idx, backend)
+                if not cap.isOpened():
+                    cap.release()
+                    continue
+                if use_mjpg:
+                    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, config.CAMERA_WIDTH)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config.CAMERA_HEIGHT)
+                cap.set(cv2.CAP_PROP_FPS, getattr(config, 'CAMERA_FPS', 30))
+                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+
+                # Buang beberapa frame awal agar sensor / decoder MJPG siap
+                ret, test_frame = False, None
+                for _ in range(8):
+                    ret, test_frame = cap.read()
+                    if ret and test_frame is not None and test_frame.max() > 0:
+                        break
+                    time.sleep(0.03)
+
+                if not ret or test_frame is None:
+                    cap.release()
+                    continue
+
+                if test_frame.max() == 0:
+                    # Buffer murni 0x00 (sering terjadi di MSMF MJPG): simpan cadangan lalu coba backend lain
+                    if zero_fallback_cap is None:
+                        zero_fallback_cap = (cap, idx, name, test_frame)
+                    else:
+                        cap.release()
+                    continue
+
+                if zero_fallback_cap is not None:
+                    zero_fallback_cap[0].release()
+                    zero_fallback_cap = None
+
+                return self._activate_cap(cap, idx, name, test_frame, backend)
+
+        if zero_fallback_cap is not None:
+            if named_only:
+                # Webcam pilihan hanya memberi 0x00 (mis. MSMF sedang dipakai program lain, DSHOW hitam):
+                # jangan dipakai, coba lagi nanti agar tidak terkunci ke stream hitam.
+                zero_fallback_cap[0].release()
+                return 'found'
+            cap, idx, name, test_frame = zero_fallback_cap
+            print("[WARN] Kamera hanya mengirim frame hitam (0x00). Periksa tutup lensa / aplikasi lain yang memakai kamera.")
+            return self._activate_cap(cap, idx, name, test_frame, primary)
+
+        return 'found' if any_candidate else False
+
+    def _activate_cap(self, cap, idx, name, test_frame, backend) -> bool:
+        self._busy_warned = False
+        self.cap = cap
+        self.index = idx
+        self.name = name or f"index {idx}"
+        self.resolution = (test_frame.shape[1], test_frame.shape[0])
+        with self._lock:
+            self._frame = test_frame
+            self._frame_time = time.time()
+        bname = {cv2.CAP_MSMF: "MSMF", cv2.CAP_DSHOW: "DSHOW", cv2.CAP_V4L2: "V4L2"}.get(backend, "AUTO")
+        print(f"[OK] Webcam aktif: {self.name} (index {idx}, {self.resolution[0]}x{self.resolution[1]}, {bname}).")
+        if self.resolution != (config.CAMERA_WIDTH, config.CAMERA_HEIGHT):
+            print(f"[WARN] Webcam tidak mendukung {config.CAMERA_WIDTH}x{config.CAMERA_HEIGHT}, "
+                  f"memakai resolusi maksimal kamera {self.resolution[0]}x{self.resolution[1]}.")
+        if float(test_frame.mean()) < 3.0:
+            print("[WARN] Gambar webcam sangat gelap! Pastikan tutup lensa (privacy cover) NYK NEMESIS sudah dibuka.")
+        return True
 
     def _capture_loop(self):
         failures = 0

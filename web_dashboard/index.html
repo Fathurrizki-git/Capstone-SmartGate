@@ -241,6 +241,10 @@ h1,h2,h3,p{margin:0}
 .avatar{width:34px;height:34px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;background:linear-gradient(135deg,var(--blue),var(--cyan))}
 .user-chip .u-name{font-weight:600;font-size:13px}
 .user-chip .u-role{font-size:11px;color:var(--graygray-400)}
+/* Akun role USER: menu & tombol khusus ADMIN disembunyikan */
+body.role-limited .admin-only{display:none!important}
+/* Placeholder plat tidak ikut huruf kapital/tebal input-nya */
+#qreg-plate::placeholder{text-transform:none;font-weight:400;letter-spacing:0}
 .user-chip .icon-btn{margin-left:auto}
 .sb-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:35;display:none}
 
@@ -253,6 +257,9 @@ h1,h2,h3,p{margin:0}
 .tb-right{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .tb-right .input{width:220px}
 .chip{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:14px;background:rgba(26,31,55,.6);font-size:12px;color:var(--graygray-300)}
+/* Jam: angka lebar tetap agar chip jam (dan chip Live di sebelahnya) tidak bergeser tiap detik */
+#clock,#clock-big{font-variant-numeric:tabular-nums}
+#clock{display:inline-block;min-width:4.6em}
 .live-dot{width:8px;height:8px;border-radius:50%;background:var(--graygray-500)}
 .live-on .live-dot{background:var(--green);box-shadow:0 0 0 0 rgba(1,181,116,.6);animation:pulse 1.6s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(1,181,116,.6)}70%{box-shadow:0 0 0 8px rgba(1,181,116,0)}100%{box-shadow:0 0 0 0 rgba(1,181,116,0)}}
@@ -534,6 +541,117 @@ body.modal-open{overflow:hidden}
 .toast.hide{opacity:0;transform:translateY(6px);transition:opacity .25s,transform .25s}
 
 /* ==========================================================
+   HMI (satu panel: ilustrasi gerbang keluar + status + kontrol)
+   ========================================================== */
+.hmi-panel{padding:22px}
+.hmi-top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.hmi-status{display:flex;flex-wrap:wrap;gap:8px}
+.hmi-status .chip{height:32px;font-size:12px}
+.hmi-status .chip b{color:var(--white);font-weight:700}
+.hmi-dot{width:9px;height:9px;border-radius:50%;background:var(--graygray-500);flex:none;display:inline-block}
+.hmi-dot.ok{background:var(--green);box-shadow:0 0 8px rgba(1,181,116,.7)}
+.hmi-dot.warn{background:var(--orange);box-shadow:0 0 8px rgba(255,181,71,.6)}
+.hmi-dot.bad{background:var(--red);box-shadow:0 0 8px rgba(255,56,60,.6)}
+.hmi-banner{display:flex;align-items:center;gap:10px;margin-top:14px;padding:10px 14px;border-radius:12px;background:rgba(255,56,60,.12);border:1px solid rgba(255,56,60,.35);color:#ffd1d2;font-size:13px}
+.hmi-scene{width:100%;height:auto;display:block;margin-top:16px;border-radius:16px}
+.hmi-scene text{font-family:var(--font)}
+.hmi-scene .tag{fill:var(--white);font-size:15px;font-weight:700}
+.hmi-scene .tag-sub{fill:var(--graygray-400);font-size:13px;font-weight:600}
+.hmi-scene .tag-sub.on{fill:var(--orange)}
+.hmi-scene .tag-sub.ok{fill:var(--green)}
+.hmi-scene .tag-sub.bad{fill:#ff7a7d}
+.hmi-lcd-txt{font-family:Consolas,'Courier New',monospace;font-size:11.5px;fill:#eef3ff;text-shadow:0 0 4px rgba(200,220,255,.6)}
+.hmi-led{fill:#3a4166;transition:fill .2s}
+.hmi-led.on{fill:var(--orange)}
+.hmi-led.ok{fill:var(--green)}
+.hmi-led.bad{fill:var(--red)}
+.hmi-pimg{transition:opacity .45s ease}
+.hmi-pimg.off{opacity:0}
+/* Logo HMI = img/hmi/hmi_logo_white.png diperkecil ke 96px & ditanam sebagai data URI:
+   mask-image eksternal gagal dimuat di file:// / bila folder img/hmi belum ter-deploy (tampil kotak polos). */
+:root{--hmi-logo:url("data:image/png;base64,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")}
+.hmi-logo-ic{display:inline-block;width:15px;height:15px;background:currentColor;-webkit-mask:var(--hmi-logo) center/contain no-repeat;mask:var(--hmi-logo) center/contain no-repeat}
+.hmi-title{display:flex;align-items:center;gap:12px}
+.hmi-title .hmi-logo-ic{width:44px;height:44px;padding:9px;border-radius:14px;background:var(--blue);-webkit-mask:none;mask:none;display:inline-flex;align-items:center;justify-content:center}
+.hmi-title .hmi-logo-ic::before{content:'';width:100%;height:100%;background:#fff;-webkit-mask:var(--hmi-logo) center/contain no-repeat;mask:var(--hmi-logo) center/contain no-repeat}
+.hmi-strobe{fill:rgba(255,56,60,0);transition:fill .2s}
+.hmi-strobe.on{fill:#ff383c;animation:hmiBlink .8s steps(2,start) infinite;filter:drop-shadow(0 0 12px rgba(255,56,60,1))}
+@keyframes hmiBlink{50%{fill:rgba(255,56,60,0);filter:none}}
+.hmi-rfid-wave{stroke:rgba(255,255,255,.35);transition:stroke .2s}
+.hmi-rfid-wave.w3{opacity:0}
+.hmi-rfid.on .hmi-rfid-wave{stroke:var(--cyan);filter:drop-shadow(0 0 6px rgba(44,217,255,.9))}
+.hmi-rfid-body{transition:stroke .2s,fill .2s}
+.hmi-rfid-card{transform-box:fill-box;transform-origin:center;transition:transform .25s}
+.hmi-rfid-card rect{stroke:#9aa0b5;transition:stroke .2s}
+.hmi-rfid-card .hmi-rfid-chip{fill:#9aa0b5;stroke:none;transition:fill .2s}
+.hmi-rfid-ring{fill:none;stroke:var(--green);stroke-width:2;opacity:0;transform-box:fill-box;transform-origin:center}
+/* UID terbaca: sama seperti sensor IR yang berubah warna saat mendeteksi objek */
+.hmi-rfid.hit .hmi-rfid-body{stroke:var(--green);fill:#173a3a;filter:drop-shadow(0 0 10px rgba(1,181,116,.8))}
+.hmi-rfid.hit .hmi-rfid-card{animation:hmiRfidTap .5s ease-out}
+.hmi-rfid.hit .hmi-rfid-card rect{stroke:var(--green)}
+.hmi-rfid.hit .hmi-rfid-card .hmi-rfid-chip{fill:#ffd36b}
+.hmi-rfid.hit .hmi-rfid-wave{stroke:var(--green);filter:drop-shadow(0 0 6px rgba(1,181,116,.9));animation:hmiRfidWave 1s ease-in-out infinite}
+.hmi-rfid.hit .hmi-rfid-wave.w2{animation-delay:.15s}
+.hmi-rfid.hit .hmi-rfid-wave.w3{animation-delay:.3s}
+.hmi-rfid.hit .hmi-rfid-ring{animation:hmiRfidRing 1.2s ease-out infinite}
+.hmi-rfid.hit .hmi-rfid-ring.r2{animation-delay:.6s}
+@keyframes hmiRfidTap{0%{transform:translateY(-14px) scale(1.15)}60%{transform:translateY(2px) scale(.97)}100%{transform:none}}
+@keyframes hmiRfidWave{0%,100%{opacity:.25}50%{opacity:1}}
+@keyframes hmiRfidRing{0%{transform:scale(.9);opacity:.9}100%{transform:scale(1.45);opacity:0}}
+@media (prefers-reduced-motion:reduce){.hmi-rfid.hit *{animation:none!important}.hmi-rfid.hit .hmi-rfid-wave{opacity:1}}
+.hmi-btn-cap{fill:#8a1c1f;transition:fill .15s}
+.hmi-btn-cap.on{fill:#ff383c;filter:drop-shadow(0 0 10px rgba(255,56,60,.9))}
+.hmi-flow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:16px}
+.hmi-flow .st{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;padding:8px 10px;border-radius:14px;font-size:12px;line-height:1.3;text-align:center;color:var(--graygray-400);background:rgba(26,31,55,.55)}
+.hmi-flow .st .n{flex:none}
+@media (max-width:1100px){.hmi-flow{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:640px){.hmi-flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.hmi-flow .st .n{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;background:rgba(255,255,255,.08)}
+.hmi-flow .st.active{color:#fff;background:rgba(0,117,255,.3);box-shadow:inset 0 0 0 1px rgba(0,117,255,.8)}
+.hmi-flow .st.active .n{background:var(--blue)}
+.hmi-flow .st.denied{color:#ffd1d2;background:rgba(255,56,60,.22);box-shadow:inset 0 0 0 1px rgba(255,56,60,.7)}
+.hmi-flow .st.denied .n{background:var(--red)}
+/* Hasil deteksi terakhir (plat) di kanan kamera */
+.hmi-scene .hmi-plate-txt{font-family:Consolas,'Courier New',monospace;font-size:22px;font-weight:800;letter-spacing:1.5px;fill:#fff}
+.hmi-scene .tag.ok{fill:var(--green)}
+.hmi-scene .tag.on{fill:var(--orange)}
+.hmi-scene .tag.bad{fill:#ff7a7d}
+/* Area klik palang & panel box -> pop-up kontrol (garis putus-putus saat hover/fokus) */
+.hmi-hit{cursor:pointer;outline:none}
+.hmi-hit path{fill:rgba(0,0,0,0);stroke:transparent;stroke-width:2;stroke-dasharray:6 5;transition:stroke .15s,fill .15s}
+.hmi-hit:hover path,.hmi-hit:focus-visible path{stroke:rgba(255,181,71,.85);fill:rgba(255,181,71,.07)}
+/* Role USER: HMI hanya monitoring (area palang/panel box tidak bisa diklik) */
+body.role-limited .hmi-hit{display:none}
+.hmi-gate-card{max-width:430px}
+.hmi-gate-head{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.hmi-gate-ic{width:40px;height:40px;border-radius:12px;background:rgba(255,181,71,.18);color:var(--orange);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.hmi-gate-actions{display:grid;gap:10px}
+.hmi-gate-opt{display:flex;align-items:center;gap:14px;width:100%;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:rgba(26,31,55,.7);color:#fff;font:inherit;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
+.hmi-gate-opt:hover:not([disabled]),.hmi-gate-opt:focus-visible{background:rgba(0,117,255,.16);border-color:rgba(0,117,255,.6);outline:none}
+.hmi-gate-opt>span:first-child{width:40px;height:40px;border-radius:12px;background:rgba(44,217,255,.12);color:var(--cyan);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.hmi-gate-opt.warn>span:first-child{background:rgba(255,181,71,.16);color:var(--orange)}
+.hmi-gate-opt.warn:hover:not([disabled]),.hmi-gate-opt.warn:focus-visible{background:rgba(255,181,71,.12);border-color:rgba(255,181,71,.6)}
+.hmi-gate-opt b{display:block;font-size:14px}
+.hmi-gate-opt small{display:block;margin-top:2px;font-size:12px;color:var(--graygray-400)}
+.hmi-gate-opt[disabled]{opacity:.45;cursor:not-allowed}
+.hmi-gate-opt.active{border-color:rgba(255,56,60,.65);background:rgba(255,56,60,.14)}
+.hmi-gate-opt.active>span:first-child{background:rgba(255,56,60,.2);color:#ff7a7d;animation:hmiBlink 1s steps(2,start) infinite}
+.hmi-gate-note{margin:12px 0 0;font-size:12px;color:var(--orange)}
+/* Mode simulasi HMI (data tiruan di browser) */
+.hmi-sim-toggle{height:32px;padding:0 14px;font-size:12px;border-radius:999px}
+.hmi-sim-toggle[aria-pressed="true"]{background:var(--orange);color:#1a1200;box-shadow:none}
+.hmi-panel.sim .hmi-scene{outline:2px dashed rgba(255,181,71,.55);outline-offset:-2px}
+.hmi-banner.sim{background:rgba(255,181,71,.12);border-color:rgba(255,181,71,.45);color:#ffe2b3}
+.hmi-sim{display:grid;gap:10px;margin-top:14px;padding:14px;border-radius:14px;border:1px dashed rgba(255,181,71,.55);background:rgba(255,181,71,.06)}
+.hmi-sim-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.hmi-sim-label{min-width:78px;font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--orange)}
+.hmi-sim .btn{padding:9px 13px;font-size:13px}
+.hmi-sim .btn.on{background:rgba(255,181,71,.22);box-shadow:inset 0 0 0 1px var(--orange);color:#fff}
+.hmi-sim .btn[disabled],.hmi-sim select[disabled]{opacity:.45;cursor:not-allowed}
+.hmi-sim-select{min-width:230px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(26,31,55,.85);color:#fff;font:inherit;font-size:13px}
+.hmi-sim-hint{font-size:12px;color:var(--graygray-400)}
+
+/* ==========================================================
    RESPONSIVE
    ========================================================== */
 @media (max-width:1400px){
@@ -630,11 +748,12 @@ body.modal-open{overflow:hidden}
       <a href="/dashboard" data-route="dashboard"><span class="nav-ic" data-icon="home" data-size="15"></span>Dashboard</a>
       <a href="/trendline" data-route="trendline"><span class="nav-ic"><img src="img/chart_blue.svg" width="15" height="15" alt="" class="ic chart-ic-blue" style="vertical-align:middle;object-fit:contain"><img src="img/chart.svg" width="15" height="15" alt="" class="ic chart-ic-white" style="vertical-align:middle;object-fit:contain"></span>Trendline</a>
       <a href="/vehicle-log" data-route="vehicle-log"><span class="nav-ic" data-icon="car" data-size="15"></span>Vehicle Log</a>
-      <a href="/vehicles" data-route="vehicles"><span class="nav-ic" data-icon="user" data-size="15"></span>Registered Vehicles</a>
-      <a href="/security" data-route="security"><span class="nav-ic" data-icon="shield" data-size="15"></span>Security Notification<span class="badge js-unread" hidden>0</span></a>
+      <a href="/vehicles" data-route="vehicles" class="admin-only"><span class="nav-ic" data-icon="user" data-size="15"></span>Registered Vehicles</a>
+      <a href="/security" data-route="security" class="admin-only"><span class="nav-ic" data-icon="shield" data-size="15"></span>Security Notification<span class="badge js-unread" hidden>0</span></a>
+      <a href="/hmi" data-route="hmi"><span class="nav-ic"><span class="hmi-logo-ic" aria-hidden="true"></span></span>HMI</a>
     </nav>
     <div class="sb-footer">
-      <div class="help-card">
+      <div class="help-card admin-only">
         <span class="hc-ic" data-icon="camera" data-size="16"></span>
         <h4>Registrasi Civitas</h4>
         <p style="margin-bottom:10px">Daftar kilat kendaraan civitas di gerbang keluar.</p>
@@ -666,7 +785,7 @@ body.modal-open{overflow:hidden}
           <input type="checkbox" id="live-toggle"><span class="track"></span>
         </label>
         <span class="chip"><span data-icon="clock" data-size="14"></span><span id="clock">--:--:--</span></span>
-        <button type="button" class="icon-btn bell" id="bell-btn" aria-label="Pusat Notifikasi" title="Klik untuk melihat notifikasi sistem"><span data-icon="bell"></span><span class="badge js-unread" hidden>0</span></button>
+        <button type="button" class="icon-btn bell admin-only" id="bell-btn" aria-label="Pusat Notifikasi" title="Klik untuk melihat notifikasi sistem"><span data-icon="bell"></span><span class="badge js-unread" hidden>0</span></button>
         <span class="chip"><span data-icon="user" data-size="14"></span><span class="js-username-admin">Fathurrizki (Admin)</span></span>
       </div>
     </header>
@@ -687,7 +806,7 @@ body.modal-open{overflow:hidden}
               <div class="muted" id="date-big" style="margin-top:4px;font-size:13px"></div>
             </div>
             <div class="w-actions">
-              <a class="btn btn-ghost" href="/security" data-route="security"><span data-icon="camera" data-size="15"></span>Real-Time Camera</a>
+              <a class="btn btn-ghost admin-only" href="/security" data-route="security"><span data-icon="camera" data-size="15"></span>Real-Time Camera</a>
             </div>
           </div>
           <div class="w-crodas-wrap">
@@ -895,7 +1014,7 @@ body.modal-open{overflow:hidden}
           </div>
         </div>
         <div class="gcc-actions">
-          <span class="gcc-status" id="gate-current-status"><span class="live-dot" style="background:var(--red)"></span>Palang Tertutup (0°)</span>
+          <span class="gcc-status" id="gate-current-status"><span class="live-dot" style="background:var(--red)"></span>Palang Tertutup</span>
           <button type="button" class="btn btn-warning" id="btn-remote-open-gate">
             <span data-icon="parking" data-size="16"></span>
             <span>Buka Palang Manual</span>
@@ -952,6 +1071,141 @@ body.modal-open{overflow:hidden}
           <div class="cam-actions">
             <button type="button" class="btn btn-ghost" id="cam-toggle"><span data-icon="camera" data-size="15"></span>Sambungkan</button>
             <button type="button" class="btn btn-ghost" id="cam-snap"><span data-icon="download" data-size="15"></span>Snapshot</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= HMI =================
+         Satu panel: ilustrasi gerbang keluar (tampak samping) + status + kontrol.
+         Sumber data: dashboard lokal (:5050) -> /api/system/status (real-time),
+         Netlify -> tabel Supabase system_status (dikirim sync_worker.py, jeda ±1-3 detik). -->
+    <section class="view" data-view="hmi" hidden>
+      <div class="card hmi-panel">
+        <div class="hmi-top">
+          <div class="hmi-title"><span class="hmi-logo-ic" aria-hidden="true"></span><div class="card-title">Human Machine Interface</div></div>
+          <div class="hmi-status" aria-live="polite">
+            <span class="chip"><span class="hmi-dot" id="hmi-dot-link"></span>Mini PC: <b id="hmi-link">-</b></span>
+            <span class="chip"><span class="hmi-dot" id="hmi-dot-esp"></span>ESP32: <b id="hmi-esp">-</b></span>
+            <span class="chip"><span class="hmi-dot" id="hmi-dot-db"></span>Database: <b id="hmi-db">-</b></span>
+            <span class="chip"><span class="hmi-dot" id="hmi-dot-cloud"></span>Supabase: <b id="hmi-cloud">-</b></span>
+            <button type="button" class="btn btn-ghost hmi-sim-toggle admin-only" id="hmi-sim-toggle" aria-pressed="false" aria-controls="hmi-sim">Mode Simulasi</button>
+          </div>
+        </div>
+        <div class="hmi-banner" id="hmi-banner" role="status" hidden></div>
+
+        <svg class="hmi-scene" viewBox="0 40 1200 495" role="group" aria-labelledby="hmi-svg-title">
+          <title id="hmi-svg-title">Ilustrasi gerbang keluar: kendaraan, sensor IR 1, RFID, kamera ALPR, palang, LCD, sensor IR 2</title>
+          <!-- Aset gambar: web_dashboard/img/hmi/ (PNG transparan). Posisi dihitung dari bounding box isi tiap gambar. -->
+          <defs>
+            <linearGradient id="hmi-sky" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#0d1540"/><stop offset="1" stop-color="#070b26"/>
+            </linearGradient>
+          </defs>
+
+          <!-- Latar & jalan -->
+          <rect y="40" width="1200" height="495" fill="url(#hmi-sky)"/>
+          <rect y="340" width="1200" height="130" fill="rgba(255,255,255,.025)"/>
+          <rect y="470" width="1200" height="62" fill="#10163a"/>
+          <line x1="0" y1="470" x2="1200" y2="470" stroke="#2a3365" stroke-width="3"/>
+          <line x1="0" y1="501" x2="1200" y2="501" stroke="rgba(255,255,255,.22)" stroke-width="3" stroke-dasharray="30 24"/>
+
+          <!-- Kabel panel (digambar lebih dulu agar berada di belakang tiang & kabinet) -->
+          <path d="M580 232V282H750" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="2" stroke-dasharray="5 5"/>
+          <path d="M402 210V282H580" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="2" stroke-dasharray="5 5"/>
+
+          <!-- Palang (palang_tutup.png / palang_buka.png 1920x1080, skala 0,39; layar hitam kabinet x 762..794, y 268..350) -->
+          <image class="hmi-pimg" id="hmi-palang-tutup" href="img/hmi/palang_tutup.png" x="294" y="72.6" width="748.8" height="421.2"/>
+          <image class="hmi-pimg off" id="hmi-palang-buka" href="img/hmi/palang_buka.png" x="294" y="72.6" width="748.8" height="421.2"/>
+          <circle class="hmi-strobe" id="hmi-strobe" cx="745" cy="266" r="7"/>
+          <!-- Panel hitam kabinet: LED status palang (atas) + tombol manual (tengah) -->
+          <circle class="hmi-led" id="hmi-led-gate" cx="777.6" cy="280" r="4"/>
+          <circle cx="777.6" cy="305" r="12" fill="#2b2f45"/>
+          <circle class="hmi-btn-cap" id="hmi-btn-cap" cx="777.6" cy="305" r="9"/>
+          <text x="777.6" y="335" text-anchor="middle" fill="#c9ccd6" font-size="7" font-weight="800" id="hmi-btn-txt">MANUAL</text>
+          <!-- Area klik: lengan palang mendatar + panel box (tanpa area lengan terangkat) -> pop-up buka palang manual / buzzer -->
+          <g class="hmi-hit" id="hmi-gate-hit" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Kontrol palang dan panel box">
+            <title>Klik untuk buka palang manual / nyalakan buzzer</title>
+            <path d="M496 329H747V244H810V472H745V365H496Z"/>
+          </g>
+
+          <!-- Kamera ALPR setelah palang (06_tiang_dan_kamera_alpr.png versi cermin, skala 0,34; tiang di x 915..937) -->
+          <image href="img/hmi/06_tiang_dan_kamera_alpr.png" x="739.7" y="104.5" width="408" height="408"/>
+
+          <!-- LCD 20x4 (lcd.png 1600x1000 -> 220x137,5; area layar biru x 220..1380, y 303..697) -->
+          <image href="img/hmi/lcd.png" x="470" y="95" width="220" height="137.5"/>
+          <text class="hmi-lcd-txt" id="hmi-lcd-0" x="504" y="148" textLength="152" lengthAdjust="spacingAndGlyphs"></text>
+          <text class="hmi-lcd-txt" id="hmi-lcd-1" x="504" y="161.5" textLength="152" lengthAdjust="spacingAndGlyphs"></text>
+          <text class="hmi-lcd-txt" id="hmi-lcd-2" x="504" y="175" textLength="152" lengthAdjust="spacingAndGlyphs"></text>
+          <text class="hmi-lcd-txt" id="hmi-lcd-3" x="504" y="188.5" textLength="152" lengthAdjust="spacingAndGlyphs"></text>
+
+          <!-- Pembaca RFID (ilustrasi panel) di samping kiri LCD; kabel bergabung ke jalur kabel LCD -->
+          <!-- .on = menunggu tap (gelombang cyan), .hit = UID terbaca (hijau: kartu menempel, gelombang & cincin berdenyut) -->
+          <g class="hmi-rfid" id="hmi-rfid">
+            <circle class="hmi-rfid-ring" cx="402" cy="164" r="46"/>
+            <circle class="hmi-rfid-ring r2" cx="402" cy="164" r="46"/>
+            <rect class="hmi-rfid-body" x="356" y="118" width="92" height="92" rx="10" fill="#1f2547" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
+            <g class="hmi-rfid-card">
+              <rect x="384" y="134" width="36" height="24" rx="4" fill="none" stroke-width="2.5"/>
+              <rect class="hmi-rfid-chip" x="389" y="141" width="12" height="9" rx="1.5"/>
+            </g>
+            <path class="hmi-rfid-wave w3" d="M375 186q27-25 54 0" fill="none" stroke-width="3" stroke-linecap="round"/>
+            <path class="hmi-rfid-wave w2" d="M384 192q18-17 36 0" fill="none" stroke-width="3" stroke-linecap="round"/>
+            <path class="hmi-rfid-wave w1" d="M393 198q9-8 18 0" fill="none" stroke-width="3" stroke-linecap="round"/>
+          </g>
+
+
+          <!-- Sensor IR: "infrared N on.png" (kuning, terhalang) / "infrared N off.png" (abu, bebas) ditukar via class .off.
+               IR 1 muka ke kanan, IR 2 versi cermin di bawah tiang kamera. Kanvas on 1200px & off 2000px, isi sama -> 78px. -->
+          <rect x="292" y="420" width="8" height="50" fill="#0b0b0f"/>
+          <image class="hmi-pimg" id="hmi-ir1-off" href="img/hmi/infrared 1 off.png" x="253.6" y="364" width="78" height="78"/>
+          <image class="hmi-pimg off" id="hmi-ir1-on" href="img/hmi/infrared 1 on.png" x="253.6" y="364" width="78" height="78"/>
+          <image class="hmi-pimg" id="hmi-ir2-off" href="img/hmi/infrared 2 off.png" x="869.3" y="364" width="78" height="78"/>
+          <image class="hmi-pimg off" id="hmi-ir2-on" href="img/hmi/infrared 2 on.png" x="869.3" y="364" width="78" height="78"/>
+
+          <!-- Nama equipment (di atas tiap komponen) + status di bawah nama -->
+          <text class="tag" x="292" y="354" text-anchor="middle">Infrared 1</text>
+          <text class="tag-sub" id="hmi-ir1-txt" x="292" y="373" text-anchor="middle">-</text>
+          <text class="tag" x="402" y="88" text-anchor="middle">RFID</text>
+          <text class="tag-sub" id="hmi-rfid-sub" x="402" y="107" text-anchor="middle">-</text>
+          <text class="tag" x="580" y="88" text-anchor="middle">LCD</text>
+          <text class="tag" x="775" y="219">Palang</text>
+          <text class="tag-sub" id="hmi-arm-txt" x="775" y="238">-</text>
+          <text class="tag" x="944" y="110" text-anchor="middle">Kamera</text>
+          <text class="tag-sub" id="hmi-cam-sub" x="944" y="129" text-anchor="middle">-</text>
+          <!-- Hasil deteksi terakhir kamera ALPR (pojok kanan atas): plat, status, pemilik, waktu & akurasi OCR -->
+          <rect x="1004" y="56" width="180" height="46" rx="7" fill="#111" stroke="#e8e8e8" stroke-width="2"/>
+          <text class="hmi-plate-txt" id="hmi-res-plate" x="1094" y="87" text-anchor="middle">-</text>
+          <text class="tag" id="hmi-res-l1" x="1094" y="126" text-anchor="middle">Belum ada kendaraan</text>
+          <text class="tag-sub" id="hmi-res-l2" x="1094" y="145" text-anchor="middle"></text>
+          <text class="tag-sub" id="hmi-res-l3" x="1094" y="163" text-anchor="middle"></text>
+          <text class="tag" x="910" y="354" text-anchor="end">Infrared 2</text>
+          <text class="tag-sub" id="hmi-ir2-txt" x="910" y="373" text-anchor="end">-</text>
+        </svg>
+
+        <div class="hmi-flow" id="hmi-flow" aria-label="Tahap proses gerbang"></div>
+
+        <!-- Panel mode simulasi: hanya tampil saat tombol "Mode Simulasi" aktif -->
+        <div class="hmi-sim" id="hmi-sim" hidden>
+          <div class="hmi-sim-row">
+            <span class="hmi-sim-label">Skenario</span>
+            <select class="hmi-sim-select" id="hmi-sim-scenario" aria-label="Skenario simulasi">
+              <option value="MATCH">Diterima (plat &amp; RFID cocok)</option>
+              <option value="RFID_MISMATCH">Ditolak: RFID tidak cocok</option>
+              <option value="UNREGISTERED">Ditolak: plat tidak terdaftar</option>
+              <option value="RFID_TIMEOUT">Gagal: kartu tidak di-tap</option>
+            </select>
+            <button type="button" class="btn btn-primary" id="hmi-sim-run">Jalankan</button>
+            <button type="button" class="btn btn-ghost" id="hmi-sim-stop">Hentikan</button>
+          </div>
+          <div class="hmi-sim-row">
+            <span class="hmi-sim-label">Manual</span>
+            <button type="button" class="btn btn-ghost" id="hmi-sim-ir1" aria-pressed="false">Infrared 1</button>
+            <button type="button" class="btn btn-ghost" id="hmi-sim-ir2" aria-pressed="false">Infrared 2</button>
+            <button type="button" class="btn btn-ghost" id="hmi-sim-tap">Tap RFID</button>
+            <button type="button" class="btn btn-ghost" id="hmi-sim-btn">Tombol Manual</button>
+            <button type="button" class="btn btn-ghost" id="hmi-sim-reset">Reset</button>
+            <span class="hmi-sim-hint">Infrared 1/2 = sensor Mendeteksi/Standby, Tombol Manual = buka palang seperti push button.</span>
           </div>
         </div>
       </div>
@@ -1034,6 +1288,34 @@ body.modal-open{overflow:hidden}
   </div>
 </div>
 
+<!-- Pop-up kontrol palang & panel box HMI (dibuka dengan klik area palang/panel box di adegan HMI) -->
+<div class="modal" id="hmi-gate-modal" hidden role="dialog" aria-modal="true" aria-labelledby="hmi-gate-title">
+  <div class="modal-card hmi-gate-card">
+    <div class="hmi-gate-head">
+      <span class="hmi-gate-ic" data-icon="parking" data-size="22"></span>
+      <div>
+        <h3 id="hmi-gate-title" class="card-title" style="font-size:16px">Palang &amp; Panel Box</h3>
+        <p class="muted" style="font-size:12px" id="hmi-gate-sub">-</p>
+      </div>
+    </div>
+    <div class="hmi-gate-actions">
+      <button type="button" class="hmi-gate-opt warn" id="hmi-gate-open">
+        <span data-icon="parking" data-size="22"></span>
+        <span><b>Buka Palang Manual</b><small>Konfirmasi keamanan dulu sebelum palang dibuka</small></span>
+      </button>
+      <!-- Buzzer latching: klik = menyala terus, klik lagi = mati (BUZZER_ON / BUZZER_OFF) -->
+      <button type="button" class="hmi-gate-opt" id="hmi-gate-beep" aria-pressed="false">
+        <span data-icon="volume" data-size="22"></span>
+        <span><b id="hmi-gate-beep-title">Nyalakan Buzzer</b><small id="hmi-gate-beep-desc">Buzzer menyala terus sampai diklik lagi untuk dimatikan</small></span>
+      </button>
+    </div>
+    <p class="hmi-gate-note" id="hmi-gate-note" hidden></p>
+    <div style="display:flex;justify-content:flex-end;margin-top:18px">
+      <button type="button" class="btn btn-ghost" id="hmi-gate-cancel">Tutup</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal Konfirmasi Buka Palang Gerbang Keluar -->
 <div class="modal" id="confirm-gate-modal" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-gate-title">
   <div class="modal-card" style="max-width:460px;border:1px solid rgba(255,181,71,.45);box-shadow:0 16px 45px rgba(0,0,0,.75)">
@@ -1056,7 +1338,7 @@ body.modal-open{overflow:hidden}
       <div style="display:flex;justify-content:space-between"><span class="muted">Petugas Operator:</span><b id="conf-user-name">-</b></div>
       <div style="display:flex;justify-content:space-between"><span class="muted">Waktu Perintah:</span><b id="conf-time-str">--:--:-- WIB</b></div>
       <div style="display:flex;justify-content:space-between"><span class="muted">Arah Gerbang:</span><b style="color:var(--cyan)">GERBANG KELUAR (EXIT GATE)</b></div>
-      <div style="display:flex;justify-content:space-between"><span class="muted">Tindakan:</span><b style="color:var(--orange)">Buka Motor Servo Palang (90°)</b></div>
+      <div style="display:flex;justify-content:space-between"><span class="muted">Tindakan:</span><b style="color:var(--orange)">Buka Motor Servo Palang</b></div>
       <div style="display:flex;justify-content:space-between"><span class="muted">Alasan:</span><span id="conf-gate-reason" style="color:var(--cyan);font-weight:600">Override Manual Petugas</span></div>
     </div>
 
@@ -1118,7 +1400,7 @@ body.modal-open{overflow:hidden}
         <div>
           <label for="qreg-plate" style="display:block;font-size:12px;font-weight:600;margin-bottom:5px;color:#e2e8f0">Plat Nomor Kendaraan *</label>
           <div class="input sm" style="height:42px">
-            <input type="text" id="qreg-plate" placeholder="Contoh: A 1234 BC" style="text-transform:uppercase;font-weight:700;letter-spacing:1px" required>
+            <input type="text" id="qreg-plate" placeholder="Masukkan plat nomor" style="text-transform:uppercase;font-weight:700;letter-spacing:1px" required>
           </div>
         </div>
         <div>
@@ -1143,7 +1425,7 @@ body.modal-open{overflow:hidden}
         <div>
           <label for="qreg-nim" style="display:block;font-size:12px;font-weight:600;margin-bottom:5px;color:#e2e8f0">NIM / NIP *</label>
           <div class="input sm" style="height:42px">
-            <input type="text" id="qreg-nim" placeholder="Contoh: 3332200001" required>
+            <input type="text" id="qreg-nim" placeholder="Masukkan NIM/NIP" required>
           </div>
         </div>
         <div>
@@ -1160,7 +1442,7 @@ body.modal-open{overflow:hidden}
       <label class="switch" id="qreg-open-gate-wrap" style="padding:10px 12px;border-radius:12px;background:rgba(255,181,71,.12);border:1px solid rgba(255,181,71,.35)">
         <input type="checkbox" id="qreg-open-gate" checked>
         <span class="track"></span>
-        <span style="font-weight:700;color:#ffd280">Sekaligus Buka Palang Gerbang Keluar Sekarang (90°)</span>
+        <span style="font-weight:700;color:#ffd280">Sekaligus Buka Palang Gerbang Keluar Sekarang</span>
       </label>
 
       <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:4px">
@@ -1233,7 +1515,9 @@ body.modal-open{overflow:hidden}
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.8M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
-    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    gauge: '<path d="M3.5 18a9.5 9.5 0 1 1 17 0"/><path d="m12 13 4-4"/><circle cx="12" cy="13" r="1.2"/>',
+    volume: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'
   };
   function icon(name, size) {
     size = size || 18;
@@ -1423,7 +1707,7 @@ body.modal-open{overflow:hidden}
         return {
           email: rows[0].email,
           name: rows[0].name,
-          role: rows[0].role || 'ADMIN'
+          role: normRole(rows[0].role)
         };
       }
     }
@@ -1448,6 +1732,15 @@ body.modal-open{overflow:hidden}
     try { sessionStorage.removeItem(AUTH_KEY); } catch (e) { }
   }
   function currentUser() { return getAuth() || memAuth; }
+  // Dua role akun: ADMIN (semua halaman) dan USER (Dashboard, Trendline, Vehicle Log, HMI).
+  // Registered Vehicles, Security Notification & Quick Registration khusus ADMIN.
+  // Nilai lain (mis. SATPAM lama) dianggap USER.
+  var ADMIN_ROUTES = { vehicles: 1, security: 1 };
+  function normRole(r) { return String(r || '').trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER'; }
+  function isAdmin() {
+    var u = currentUser();
+    return !!u && normRole(u.role) === 'ADMIN';
+  }
 
   /* =========================================================
      TOAST & MODAL
@@ -1466,6 +1759,7 @@ body.modal-open{overflow:hidden}
   function updateModalScrollLock() {
     var anyOpen = ($('#modal') && !$('#modal').hidden) ||
                   ($('#confirm-gate-modal') && !$('#confirm-gate-modal').hidden) ||
+                  ($('#hmi-gate-modal') && !$('#hmi-gate-modal').hidden) ||
                   ($('#confirm-del-modal') && !$('#confirm-del-modal').hidden) ||
                   ($('#confirm-logout-modal') && !$('#confirm-logout-modal').hidden) ||
                   ($('#notif-summary-modal') && !$('#notif-summary-modal').hidden) ||
@@ -2259,6 +2553,514 @@ body.modal-open{overflow:hidden}
   }
 
   /* =========================================================
+     HMI
+     - Lokal (:5050): GET /api/system/status tiap 0,5 dtk (real-time, tanpa internet).
+     - Netlify: tabel Supabase system_status tiap 1,5 dtk (dikirim sync_worker.py).
+       Mini PC dianggap offline bila kolom seq tidak berubah > HMI_STALE_MS (jam browser,
+       Mini PC mengirim heartbeat tiap STATUS_HEARTBEAT = 5 dtk) atau state.shutdown = true.
+     - Perintah: lokal -> POST /api/system/command; Netlify -> tabel gate_commands (kolom command).
+     ========================================================= */
+  var HMI_GATE_ID = 'EXIT-1';   // = config.GATE_ID
+  var HMI_STALE_MS = 15000;
+  var HMI_STEPS = [
+    ['STANDBY', 'Siaga, menunggu kendaraan'],
+    ['CAPTURE', 'Foto & baca plat nomor'],
+    ['WAIT_RFID', 'Menunggu tap kartu RFID'],
+    ['VERIFY', 'Verifikasi plat + RFID'],
+    ['GATE_OPEN', 'Palang terbuka, menuju Infrared 2'],
+    ['PASSING', 'Kendaraan melintas Infrared 2'],
+    ['CLOSING', 'Timer penutup palang']
+  ];
+  var HMI_RESULT_LABEL = {
+    DETECTED: 'Plat terbaca', WAIT_RFID: 'Menunggu RFID', MATCH: 'Diterima', AUTO_BOUND: 'Diterima (kartu baru)',
+    RFID_MISMATCH: 'RFID tidak cocok', UNREGISTERED: 'Tidak terdaftar', DB_OFFLINE: 'Database offline',
+    RFID_TIMEOUT: 'RFID tidak di-tap', NO_PLATE: 'Plat tidak terbaca', OCR_ERROR: 'OCR gagal', RESCAN: 'Pindai ulang'
+  };
+  var HMI_COMMAND_LABEL = { CAPTURE: 'capture plat', BEEP: 'tes buzzer', BUZZER_ON: 'nyalakan buzzer', BUZZER_OFF: 'matikan buzzer' };
+  var hmi = { timer: null, busy: false, state: null, online: false, error: null, missingTable: false, seq: null, seqAt: 0, rfidCount: null, rfidUntil: 0, uidUntil: 0, buzzPending: null };
+  var HMI_UID_SHOW_MS = 10000;    // lama UID hasil scan tampil sebagai status RFID
+  var HMI_RFID_FLASH_MS = 2500;   // lama animasi "UID terbaca" (sama dengan RFID_FLASH_SECONDS di system_status.py)
+
+  async function fetchHmiStatus() {
+    if (USE_LOCAL_API) return { state: await localApi('/api/system/status'), fresh: true };
+    var cfg = window.SUPABASE_CONFIG || {};
+    if (!cfg.url || !cfg.anonKey || cfg.url.includes('YOUR_PROJECT_ID')) throw new Error('Konfigurasi Supabase belum disetel');
+    var res = await fetch(cfg.url.replace(/\/+$/, '') + '/rest/v1/system_status?gate_id=eq.' + encodeURIComponent(HMI_GATE_ID) +
+      '&select=seq,state,updated_at', {
+      headers: { 'apikey': cfg.anonKey, 'Authorization': 'Bearer ' + cfg.anonKey },
+      cache: 'no-store'
+    });
+    hmi.missingTable = res.status === 404 || res.status === 400;
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    var rows = await res.json();
+    if (!rows.length) return { state: null, fresh: false, empty: true };
+    var row = rows[0], now = Date.now();
+    if (hmi.seq !== row.seq) {
+      // Baca pertama: umur diperkirakan dari updated_at (jam server); selanjutnya dari perubahan seq (jam browser)
+      var age = hmi.seq === null ? now - new Date(row.updated_at).getTime() : 0;
+      hmi.seq = row.seq;
+      hmi.seqAt = now - Math.max(0, age || 0);
+    }
+    return { state: row.state, fresh: now - hmi.seqAt < HMI_STALE_MS && !(row.state && row.state.shutdown) };
+  }
+
+  async function hmiTick() {
+    if (hmiSim.on || hmi.busy || state.route !== 'hmi') return;
+    hmi.busy = true;
+    try {
+      var r = await fetchHmiStatus();
+      if (r.state) hmi.state = r.state;
+      hmi.online = !!r.state && r.fresh;
+      hmi.error = r.empty ? 'EMPTY' : null;
+    } catch (err) {
+      hmi.online = false;
+      hmi.error = err.message || String(err);
+    } finally {
+      hmi.busy = false;
+    }
+    if (state.route === 'hmi') paintHmi();
+  }
+  function startHmiPoll() {
+    if (hmi.timer) return;
+    hmiTick();
+    hmi.timer = setInterval(hmiTick, USE_LOCAL_API ? 500 : 1500);
+  }
+  function stopHmiPoll() { clearInterval(hmi.timer); hmi.timer = null; }
+  // Dipanggil juga oleh renderCurrent() tiap tick Live, jadi harus idempoten
+  function renderHmi() { if (!hmiSim.on) startHmiPoll(); paintHmi(); }
+
+  function hmiDot(id, cls) { var el = $('#' + id); if (el) el.className = 'hmi-dot' + (cls ? ' ' + cls : ''); }
+  function hmiText(id, text) { var el = $('#' + id); if (el) el.textContent = text; }
+  function hmiLed(id, cls) { var el = $('#' + id); if (el) el.setAttribute('class', 'hmi-led' + (cls ? ' ' + cls : '')); }
+
+  function paintHmi() {
+    var sim = hmiSim.on;   // mode simulasi: data tiruan dari hmiSim.state, bukan dari Mini PC
+    var s = (sim ? hmiSim.state : hmi.state) || {}, has = sim || !!hmi.state, on = sim || hmi.online;
+    var esp = s.esp32 || {}, sen = s.sensors || {}, gate = s.gate || {}, cloud = s.cloud || {};
+
+    hmiDot('hmi-dot-link', sim ? 'warn' : on ? 'ok' : 'bad');
+    hmiText('hmi-link', sim ? 'Simulasi' : on ? 'Online' : 'Offline');
+
+    var msg = '';
+    if (sim) msg = 'Mode simulasi aktif. Sensor, kartu, dan palang di bawah hanya tiruan untuk mengecek tampilan & animasi. Tidak ada perintah yang dikirim ke gerbang.';
+    else if (hmi.missingTable) msg = 'Tabel system_status belum dibuat di Supabase. Jalankan bagian 6 supabase/migration_sync.sql di SQL Editor Supabase.';
+    else if (hmi.error === 'EMPTY') msg = '';   // Belum ada data dari Mini PC: tanpa peringatan
+    else if (!on && has) msg = s.shutdown ? 'Program gerbang di Mini PC dihentikan. Tampilan di bawah adalah kondisi terakhir.'
+      : 'Mini PC tidak mengirim data. Tampilan di bawah adalah kondisi terakhir yang diketahui, bukan kondisi saat ini.';
+    else if (!on) msg = 'Tidak dapat terhubung ke Mini PC' + (hmi.error ? ' (' + hmi.error + ')' : '') + '.';
+    var banner = $('#hmi-banner');
+    banner.hidden = !msg;
+    banner.classList.toggle('sim', sim);
+    banner.innerHTML = msg ? icon('alert', 18) + '<span>' + esc(msg) + '</span>' : '';
+
+
+    hmiDot('hmi-dot-esp', !has ? '' : esp.connected ? 'ok' : 'warn');
+    hmiText('hmi-esp', !has ? '-' : esp.connected ? 'Terhubung' + (esp.port ? ' (' + esp.port + ')' : '') : 'Simulasi');
+    hmiDot('hmi-dot-db', !has ? '' : s.local_db ? 'ok' : 'bad');
+    hmiText('hmi-db', !has ? '-' : s.local_db ? 'Online' : 'Offline');
+    hmiDot('hmi-dot-cloud', !has || !cloud.enabled ? '' : cloud.online ? 'ok' : 'warn');
+    hmiText('hmi-cloud', !has ? '-' : !cloud.enabled ? 'Tidak dipakai' : cloud.online ? 'Tersinkron' : 'Offline');
+
+    // Kamera: hidup selama program gerbang berjalan
+    hmiTag('hmi-cam-sub', !has ? '-' : on ? 'Aktif' : 'Offline', !has ? '' : on ? 'ok' : 'bad');
+
+    // Sensor IR: tanpa ESP32 nilainya tidak diketahui (mode simulasi)
+    var known = has && !!esp.connected;
+    [['ir1', '1'], ['ir2', '2']].forEach(function (x) {
+      var v = known && !!sen[x[0]];
+      $('#hmi-' + x[0] + '-on').classList.toggle('off', !v);    // gambar kuning = terhalang
+      $('#hmi-' + x[0] + '-off').classList.toggle('off', v);
+      hmiTag('hmi-' + x[0] + '-txt', !has ? '-' : !known ? 'N/A' : v ? 'Mendeteksi' : 'Standby', v ? 'on' : '');
+    });
+
+    // Push button & RFID
+    var btn = known && !!sen.button;
+    $('#hmi-btn-cap').classList.toggle('on', btn);
+    hmiText('hmi-btn-txt', btn ? 'DITEKAN' : 'MANUAL');
+    var stage = s.stage || 'STANDBY';
+    var waitRfid = has && stage === 'WAIT_RFID';
+    // UID terbaca: rfid.count naik tiap tap (agar tap tidak terlewat walau polling Netlify 1,5 dtk)
+    var rf = s.rfid || {};
+    if (has && rf.count != null) {
+      if (hmi.rfidCount != null && rf.count > hmi.rfidCount) {
+        hmi.rfidUntil = Date.now() + HMI_RFID_FLASH_MS;
+        hmi.uidUntil = Date.now() + HMI_UID_SHOW_MS;
+      }
+      hmi.rfidCount = rf.count;
+    }
+    var rfidHit = has && on && (!!rf.detected || Date.now() < hmi.rfidUntil);
+    var showUid = has && on && (rfidHit || Date.now() < hmi.uidUntil);
+    $('#hmi-rfid').classList.toggle('hit', rfidHit);
+    $('#hmi-rfid').classList.toggle('on', waitRfid && !rfidHit);
+    // Status RFID: Standby / UID hasil scan terakhir (ditampilkan HMI_UID_SHOW_MS setelah tap)
+    hmiTag('hmi-rfid-sub', !has ? '-' : showUid ? 'UID: ' + (rf.uid || '-') : 'Standby', showUid ? 'ok' : '');
+
+    // Palang: gambar palang_buka.png / palang_tutup.png sesuai sudut servo (lebih dekat ke sudut buka = terbuka)
+    var open = hmiGateIsOpen(gate);
+    $('#hmi-palang-buka').classList.toggle('off', !open);
+    $('#hmi-palang-tutup').classList.toggle('off', open);
+    hmiLed('hmi-led-gate', !has ? '' : open ? 'ok' : 'bad');
+    var bz = s.buzzer || {};
+    $('#hmi-strobe').classList.toggle('on', has && (open || !!bz.on || (sim && hmiSim.buzz)));   // Buzzer + lampu strobo menyala (palang terbuka / latch HMI)
+    hmiTag('hmi-arm-txt', !has ? '-' : (open ? 'Terbuka' : 'Tertutup') + (gate.angle == null ? '' : ' ' + gate.angle + '°'),
+      !has ? '' : open ? 'ok' : 'bad');
+
+    // LCD 20x4 (spasi diganti NBSP agar posisi teks sama dengan LCD fisik)
+    var lines = (s.lcd && s.lcd.lines) || [];
+    for (var i = 0; i < 4; i++) {
+      var t = String(lines[i] || '').slice(0, 20);
+      while (t.length < 20) t += ' ';
+      hmiText('hmi-lcd-' + i, t.replace(/ /g, ' '));
+    }
+
+    // Tahap proses
+    var activeKey = stage === 'RESCAN' ? 'CAPTURE' : stage === 'DENIED' ? 'VERIFY' : stage;
+    $('#hmi-flow').innerHTML = HMI_STEPS.map(function (st, i) {
+      var active = has && st[0] === activeKey;
+      var label = !active ? st[1] : stage === 'RESCAN' ? 'Memastikan plat (pindai ulang)' : stage === 'DENIED' ? 'Akses ditolak' : st[1];
+      if (active && s.stage_detail) label += ' · ' + s.stage_detail;
+      return '<span class="st' + (active ? (stage === 'DENIED' ? ' denied' : ' active') : '') + '"' + (active ? ' aria-current="step"' : '') + '>' +
+        '<span class="n">' + (i + 1) + '</span>' + esc(label) + '</span>';
+    }).join('');
+
+    // Deteksi terakhir
+    var r = s.last_result || {}, conf = Number(r.confidence), st = r.status;
+    var plateEl = $('#hmi-res-plate'), plateTxt = String(r.plate || '-');
+    plateEl.textContent = plateTxt;
+    if (plateTxt.length > 10) {   // plat panjang dipadatkan agar tetap di dalam kotak
+      plateEl.setAttribute('textLength', '164');
+      plateEl.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+    } else {
+      plateEl.removeAttribute('textLength');
+    }
+    var stCls = !st ? '' : (st === 'MATCH' || st === 'AUTO_BOUND') ? 'ok' :
+      (st === 'DETECTED' || st === 'WAIT_RFID' || st === 'RESCAN') ? 'on' : 'bad';
+    var l1 = $('#hmi-res-l1');
+    l1.textContent = st ? hmiClip(HMI_RESULT_LABEL[st] || st, 24) : 'Belum ada kendaraan';
+    l1.setAttribute('class', 'tag' + (stCls ? ' ' + stCls : ''));
+    hmiText('hmi-res-l2', r.owner && r.owner !== '-' ? hmiClip(r.owner, 26) : '');
+    hmiText('hmi-res-l3', !r.at ? '' : 'Pukul ' + fmtHMS(new Date(r.at)) +
+      (isFinite(conf) && r.confidence != null ? ' · OCR ' + Math.round(conf <= 1 ? conf * 100 : conf) + '%' : ''));
+
+    if (sim) simControls();
+    hmiGateModalUpdate();
+  }
+  function hmiClip(text, max) { text = String(text || ''); return text.length > max ? text.slice(0, max - 1) + '…' : text; }
+  function hmiTag(id, text, cls) {
+    var el = $('#' + id); if (!el) return;
+    el.textContent = text;
+    el.setAttribute('class', 'tag-sub' + (cls ? ' ' + cls : ''));
+  }
+
+  // Perintah HMI selain buka palang (buka palang memakai modal konfirmasi & sendGateOpen yang sudah ada)
+  async function sendHmiCommand(command) {
+    if (!isAdmin()) throw new Error('Kontrol gerbang hanya untuk akun ADMIN.');
+    if (USE_LOCAL_API) return localApi('/api/system/command', { command: command });
+    var cfg = window.SUPABASE_CONFIG || {};
+    if (!cfg.url || !cfg.anonKey || cfg.url.includes('YOUR_PROJECT_ID')) throw new Error('Konfigurasi Supabase belum disetel.');
+    var user = currentUser() || { name: 'Admin' };
+    var res = await fetch(cfg.url.replace(/\/+$/, '') + '/rest/v1/gate_commands', {
+      method: 'POST',
+      headers: {
+        'apikey': cfg.anonKey,
+        'Authorization': 'Bearer ' + cfg.anonKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ command: command, status: 'PENDING', operator_name: user.name, reason: 'HMI: ' + command })
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+  }
+
+  // Pop-up kontrol palang & panel box: buka palang manual (lewat modal konfirmasi) & buzzer
+  function hmiGateIsOpen(gate) {
+    if (gate.angle != null && gate.open_angle !== gate.close_angle) {
+      return (gate.angle - gate.close_angle) / (gate.open_angle - gate.close_angle) >= 0.5;
+    }
+    return !!gate.open;
+  }
+  function hmiGateModalUpdate() {
+    var m = $('#hmi-gate-modal');
+    if (!m || m.hidden) return;
+    var sim = hmiSim.on, s = (sim ? hmiSim.state : hmi.state) || {}, on = sim || hmi.online, gate = s.gate || {};
+    var open = hmiGateIsOpen(gate);
+    $('#hmi-gate-sub').textContent = (sim ? 'Mode simulasi' : on ? 'Mini PC online' : 'Mini PC offline') +
+      ' · Palang ' + (open ? 'terbuka' : 'tertutup') + (gate.angle == null ? '' : ' ' + gate.angle + '°');
+    $('#hmi-gate-open').disabled = !on || open || (sim && hmiSim.busy);
+    // Buzzer latching: label & aksi mengikuti status buzzer dari Mini PC (s.buzzer.latched)
+    var latched = !!(s.buzzer && s.buzzer.latched);
+    if (hmi.buzzPending && (hmi.buzzPending.target === latched || Date.now() > hmi.buzzPending.until)) hmi.buzzPending = null;
+    var pending = !sim && !!hmi.buzzPending;
+    var bBtn = $('#hmi-gate-beep');
+    bBtn.disabled = !on || pending;
+    bBtn.classList.toggle('active', latched);
+    bBtn.setAttribute('aria-pressed', latched ? 'true' : 'false');
+    $('#hmi-gate-beep-title').textContent = pending ? 'Mengirim perintah...' : latched ? 'Matikan Buzzer' : 'Nyalakan Buzzer';
+    $('#hmi-gate-beep-desc').textContent = latched ? 'Buzzer sedang menyala terus. Klik untuk mematikan.'
+      : 'Buzzer menyala terus sampai diklik lagi untuk dimatikan';
+    var note = !on ? 'Mini PC offline: perintah tidak dapat dikirim.' :
+      open ? 'Palang sedang terbuka dan akan ditutup otomatis oleh Infrared 2.' :
+      (sim && hmiSim.busy) ? 'Skenario simulasi sedang berjalan.' :
+      sim ? 'Mode simulasi: hanya menggerakkan data tiruan, tidak ada perintah ke gerbang.' : '';
+    var n = $('#hmi-gate-note');
+    n.hidden = !note;
+    n.textContent = note;
+  }
+  function openHmiGateModal() {
+    if (!isAdmin()) return;   // role USER hanya monitoring
+    $('#hmi-gate-modal').hidden = false;
+    updateModalScrollLock();
+    hmiGateModalUpdate();
+    var first = $('#hmi-gate-open').disabled ? ($('#hmi-gate-beep').disabled ? $('#hmi-gate-cancel') : $('#hmi-gate-beep')) : $('#hmi-gate-open');
+    first.focus();
+  }
+  function closeHmiGateModal() {
+    var m = $('#hmi-gate-modal');
+    if (!m || m.hidden) return;
+    m.hidden = true;
+    updateModalScrollLock();
+  }
+  // Buzzer latching: kirim BUZZER_ON / BUZZER_OFF sesuai status saat ini. Pop-up tetap terbuka;
+  // tombol menunggu status baru dari Mini PC (maks 10 dtk) agar tidak terkirim dobel.
+  async function toggleHmiBuzzer() {
+    var sim = hmiSim.on, s = (sim ? hmiSim.state : hmi.state) || {};
+    var latched = !!(s.buzzer && s.buzzer.latched);
+    if (sim) {
+      simBuzzerLatch(!latched);
+      return;
+    }
+    var command = latched ? 'BUZZER_OFF' : 'BUZZER_ON';
+    hmi.buzzPending = { target: !latched, until: Date.now() + 10000 };
+    hmiGateModalUpdate();
+    try {
+      await sendHmiCommand(command);
+      toast('Perintah ' + HMI_COMMAND_LABEL[command] + ' dikirim ke gerbang.', 'success');
+    } catch (err) {
+      hmi.buzzPending = null;
+      toast('Gagal mengirim perintah: ' + (err.message || err), 'error');
+    }
+    hmiGateModalUpdate();
+  }
+
+  /* =========================================================
+     HMI - MODE SIMULASI
+     Data tiruan di browser saja: tidak membaca/mengirim apa pun ke Mini PC maupun Supabase
+     (polling berhenti selama simulasi). Alur, tahap & teks LCD meniru main.py
+     (process_dual_verification, wait_and_close_gate) agar tampilan & animasi bisa dicek tanpa perangkat.
+     ========================================================= */
+  var SIM_OPEN = 0, SIM_CLOSE = 90;   // = config.SERVO_OPEN_ANGLE / SERVO_CLOSE_ANGLE
+  var SIM_UID = '0001234567', SIM_UID_OTHER = '0009876543';
+  var SIM_PLATE = 'B 1234 SIM', SIM_PLATE_UNREG = 'B 9999 XYZ', SIM_OWNER = 'Pengguna Simulasi';
+  var SIM_LCD_STANDBY = [' GERBANG KELUAR FT  ', '  UNTIRTA CILEGON   ', 'SCAN PLAT / TAP RFID', 'MOHON DEKATI PALANG '];
+  var hmiSim = { on: false, state: null, run: 0, busy: false, buzz: false };
+
+  function simNewState() {
+    return {
+      gate_id: HMI_GATE_ID, stage: 'STANDBY', stage_detail: '',
+      esp32: { connected: true, port: 'TIRUAN' },
+      sensors: { ir1: false, ir2: false, button: false },
+      gate: { open: false, angle: SIM_CLOSE, open_angle: SIM_OPEN, close_angle: SIM_CLOSE },
+      lcd: { cols: 20, rows: 4, lines: SIM_LCD_STANDBY.slice() },
+      last_result: {}, rfid: { detected: false, count: 0, uid: null },
+      buzzer: { on: false, latched: false },
+      local_db: true, cloud: { enabled: false, online: false }
+    };
+  }
+  function simPaint() { if (hmiSim.on && state.route === 'hmi') paintHmi(); }
+  function simStage(stage, detail) { hmiSim.state.stage = stage; hmiSim.state.stage_detail = detail || ''; simPaint(); }
+  function simLcd(a, b, c, d) { hmiSim.state.lcd.lines = [a, b, c, d]; simPaint(); }
+  function simSensor(key, val) { hmiSim.state.sensors[key] = val; simPaint(); }
+  function simGate(open) {
+    var st = hmiSim.state;
+    st.gate.open = open;
+    st.gate.angle = open ? SIM_OPEN : SIM_CLOSE;
+    st.buzzer.on = open || st.buzzer.latched;   // sama dengan HardwareManager: buzzer menyala selama palang terbuka
+    simPaint();
+  }
+  function simBuzzerLatch(on) {
+    var st = hmiSim.state;
+    st.buzzer.latched = on;
+    st.buzzer.on = on || st.gate.open;
+    simPaint();
+    toast(on ? 'Buzzer dinyalakan (simulasi).' : 'Buzzer dimatikan (simulasi).', 'success');
+  }
+  function simResult(info) {
+    hmiSim.state.last_result = Object.assign({}, hmiSim.state.last_result, info, { at: new Date().toISOString() });
+    simPaint();
+  }
+  // count naik -> animasi "UID terbaca" + UID tampil sebagai status RFID
+  function simTap(uid) { hmiSim.state.rfid.count += 1; hmiSim.state.rfid.uid = uid || SIM_UID; simPaint(); }
+  // Jeda yang batal (reject SIM_STOP) bila simulasi dihentikan / di-reset / dimatikan
+  function simWait(ms, run) {
+    return new Promise(function (resolve, reject) {
+      setTimeout(function () { (hmiSim.on && hmiSim.run === run) ? resolve() : reject(new Error('SIM_STOP')); }, ms);
+    });
+  }
+  async function simAlarm(w, ms) { hmiSim.buzz = true; simPaint(); try { await w(ms || 1500); } finally { hmiSim.buzz = false; simPaint(); } }
+  async function simStandby(w) {
+    simStage('STANDBY');
+    simLcd.apply(null, SIM_LCD_STANDBY);
+  }
+
+  // Palang terbuka -> kendaraan ke IR 2 -> IR 2 bebas -> timer -> palang tertutup (wait_and_close_gate)
+  async function simOpenAndPass(w, source) {
+    if (source) {
+      simStage('GATE_OPEN', source);
+      simLcd('** MANUAL KELUAR ** ', 'PETUGAS BUKA GERBANG', '   PALANG DIBUKA    ', 'SILAKAN MELINTAS... ');
+    } else {
+      simStage('GATE_OPEN');
+    }
+    simGate(true);
+    await w(1500);
+    simLcd('  SILAKAN MELINTAS  ', '  HATI-HATI JALAN   ', 'MENUJU SENSOR 2...  ', '   PALANG TERBUKA   ');
+    simSensor('ir1', false);
+    await w(1500);
+    simSensor('ir2', true);
+    simStage('PASSING');
+    simLcd(' KENDARAAN MELINTAS ', '  JANGAN BERHENTI   ', 'MELEWATI SENSOR 2...', '   PALANG TERBUKA   ');
+    await w(2200);
+    simSensor('ir2', false);
+    simStage('CLOSING');
+    for (var t = 2; t > 0; t--) {   // = config.GATE_CLOSE_DELAY
+      simLcd('  KENDARAAN LEWAT   ', ' SENSOR 2 CLEAR OK  ', 'PALANG AKAN MENUTUP ', 'WAKTU: ' + t.toFixed(1) + ' DETIK');
+      await w(1000);
+    }
+    simGate(false);
+    simLcd(' GERBANG KELUAR FT  ', '  UNTIRTA CILEGON   ', '  PALANG TERTUTUP   ', '    TERIMA KASIH    ');
+    simStage('STANDBY');
+    await w(1800);
+    simStandby(w);
+  }
+
+  async function simScenario(kind) {
+    if (!hmiSim.on || hmiSim.busy) return;
+    var run = ++hmiSim.run;
+    var w = function (ms) { return simWait(ms, run); };
+    hmiSim.busy = true;
+    simPaint();
+    try {
+      if (kind === 'MANUAL' || kind === 'HMI') {
+        if (kind === 'MANUAL') { simSensor('button', true); await w(500); simSensor('button', false); }
+        await simOpenAndPass(w, kind === 'MANUAL' ? 'Tombol manual' : 'HMI');
+        return;
+      }
+      var plate = kind === 'UNREGISTERED' ? SIM_PLATE_UNREG : SIM_PLATE;
+      hmiSim.state.last_result = {};
+
+      // 1. Kendaraan memicu IR 1 -> foto & baca plat
+      simSensor('ir1', true);
+      simStage('CAPTURE');
+      simLcd('KENDARAAN KELUAR... ', 'MENGAMBIL FOTO PLAT ', 'MEMPROSES OCR API...', 'MOHON TUNGGU...     ');
+      await w(1800);
+      simResult({ status: 'DETECTED', plate: plate, confidence: 0.93, message: 'Plat terbaca' });
+
+      // 2a. Plat tidak terdaftar: pindai ulang lalu ditolak (tanpa menunggu RFID)
+      if (kind === 'UNREGISTERED') {
+        for (var i = 1; i <= 2; i++) {
+          simStage('RESCAN', plate);
+          simResult({ status: 'RESCAN', message: 'Pindai ulang ' + i + '/3' });
+          simLcd('MEMASTIKAN PLAT...  ', 'PLAT: ' + plate, 'PINDAI ULANG ' + i + '/3    ', 'MOHON TETAP DITEMPAT');
+          await w(1300);
+        }
+        simStage('DENIED', plate);
+        simResult({ status: 'UNREGISTERED', message: 'Plat tidak terdaftar, akses ditolak' });
+        simLcd('** BELUM TERDAFTAR *', plate, '  VERIFIKASI GAGAL  ', 'MOHON LAPOR PETUGAS ');
+        await simAlarm(w);
+        await w(2000);
+        simSensor('ir1', false);
+        await w(800);
+        simStandby(w);
+        return;
+      }
+
+      // 2b. Plat terdaftar: menunggu tap kartu RFID (hitung mundur seperti LCD asli)
+      simStage('WAIT_RFID', plate);
+      simResult({ status: 'WAIT_RFID', owner: SIM_OWNER, message: 'Plat terdaftar, menunggu tap kartu RFID...' });
+      var waitSec = kind === 'RFID_TIMEOUT' ? 5 : 3;
+      for (var r = waitSec; r > 0; r--) {
+        simLcd('PLAT: ' + plate, 'SILAKAN TAP KARTU...', 'RFID CIVITAS ANDA   ', 'WAKTU: ' + r + ' DETIK');
+        await w(1000);
+      }
+      if (kind === 'RFID_TIMEOUT') {
+        simStage('DENIED', plate);
+        simResult({ status: 'RFID_TIMEOUT', message: 'Batas waktu tap RFID habis, verifikasi gagal' });
+        simLcd('WAKTU TAP HABIS!    ', 'KARTU BELUM DI-TAP  ', '  VERIFIKASI GAGAL  ', 'TEKAN TOMBOL MANUAL ');
+        await w(2500);
+        simSensor('ir1', false);
+        await w(800);
+        simStandby(w);
+        return;
+      }
+
+      // 3. Kartu di-tap -> verifikasi plat + RFID (skenario tidak cocok memakai kartu lain)
+      var uid = kind === 'RFID_MISMATCH' ? SIM_UID_OTHER : SIM_UID;
+      simTap(uid);
+      simStage('VERIFY', plate);
+      simLcd('MEMVERIFIKASI DATA..', 'PLAT: ' + plate, 'RFID: ' + uid, 'MOHON TUNGGU...     ');
+      await w(1500);
+
+      if (kind === 'RFID_MISMATCH') {
+        simStage('DENIED', plate);
+        simResult({ status: 'RFID_MISMATCH', message: 'Kartu RFID tidak sesuai dengan plat, akses ditolak' });
+        simLcd('! DATA TIDAK COCOK !', 'PLAT: ' + plate, 'KARTU BUKAN MILIKNYA', 'MOHON LAPOR SATPAM  ');
+        await simAlarm(w);
+        await w(2000);
+        simSensor('ir1', false);
+        await w(800);
+        simStandby(w);
+        return;
+      }
+
+      // 4. Cocok -> palang terbuka
+      simResult({ status: 'MATCH', message: 'Plat & RFID cocok, akses keluar diterima' });
+      simLcd('*** AKSES KELUAR ***', plate + ' (STUDENT)', SIM_OWNER, 'HATI-HATI DI JALAN:)');
+      await simOpenAndPass(w);
+    } catch (err) {
+      if (err.message !== 'SIM_STOP') throw err;
+    } finally {
+      if (hmiSim.run === run) { hmiSim.busy = false; simPaint(); }
+    }
+  }
+
+  // Hentikan skenario berjalan; reset=true juga mengembalikan semua kondisi ke awal
+  function simStop(reset) {
+    hmiSim.run++;
+    hmiSim.busy = false;
+    hmiSim.buzz = false;
+    if (reset || !hmiSim.state) hmiSim.state = simNewState();
+    simPaint();
+  }
+  function setHmiSim(onFlag) {
+    hmiSim.on = onFlag;
+    hmiSim.run++;
+    hmiSim.busy = false;
+    hmiSim.buzz = false;
+    hmiSim.state = onFlag ? simNewState() : null;
+    hmi.rfidCount = null;      // hitungan tap simulasi & Mini PC berbeda
+    hmi.rfidUntil = 0;
+    hmi.uidUntil = 0;
+    $('#hmi-sim').hidden = !onFlag;
+    $('.hmi-panel').classList.toggle('sim', onFlag);
+    var t = $('#hmi-sim-toggle');
+    t.setAttribute('aria-pressed', onFlag ? 'true' : 'false');
+    t.textContent = onFlag ? 'Keluar Simulasi' : 'Mode Simulasi';
+    if (onFlag) stopHmiPoll();
+    else if (state.route === 'hmi') startHmiPoll();
+    if (state.route === 'hmi') paintHmi();
+  }
+  function simControls() {
+    var busy = hmiSim.busy, sen = (hmiSim.state && hmiSim.state.sensors) || {};
+    $('#hmi-sim-run').disabled = busy;
+    $('#hmi-sim-scenario').disabled = busy;
+    $('#hmi-sim-stop').disabled = !busy;
+    ['hmi-sim-ir1', 'hmi-sim-ir2', 'hmi-sim-btn'].forEach(function (id) { $('#' + id).disabled = busy; });
+    [['hmi-sim-ir1', sen.ir1], ['hmi-sim-ir2', sen.ir2]].forEach(function (x) {
+      var el = $('#' + x[0]);
+      el.classList.toggle('on', !!x[1]);
+      el.setAttribute('aria-pressed', x[1] ? 'true' : 'false');
+    });
+  }
+
+  /* =========================================================
      ROUTER
      ========================================================= */
   var ROUTES = {
@@ -2266,7 +3068,8 @@ body.modal-open{overflow:hidden}
     'trendline': { title: 'Trendline', render: renderTrendline },
     'vehicle-log': { title: 'Vehicle Log', render: renderVehicleLog },
     'vehicles': { title: 'Registered Vehicles', render: renderRegisteredVehicles },
-    'security': { title: 'Security Notification', render: renderSecurity }
+    'security': { title: 'Security Notification', render: renderSecurity },
+    'hmi': { title: 'HMI', render: renderHmi }
   };
   function getRoute() {
     if (location.hash) {
@@ -2302,7 +3105,7 @@ body.modal-open{overflow:hidden}
       showLogin();
       return;
     }
-    if (!ROUTES[route] || route === 'login') {
+    if (!ROUTES[route] || route === 'login' || (ADMIN_ROUTES[route] && !isAdmin())) {
       navigate('dashboard', true);
       return;
     }
@@ -2311,6 +3114,7 @@ body.modal-open{overflow:hidden}
   function showLogin() {
     stopCam();
     stopCapturePoll();
+    stopHmiPoll();
     setLive(false);
     state.route = 'login';
     var t = $('#toasts'); if (t) t.innerHTML = '';
@@ -2322,11 +3126,13 @@ body.modal-open{overflow:hidden}
   function showApp(route, user) {
     var prev = state.route;
     if (prev === 'security' && route !== 'security') { stopCam(); stopCapturePoll(); }
+    if (prev === 'hmi' && route !== 'hmi') stopHmiPoll();
     state.route = route;
     $('#login-view').hidden = true;
     $('#app-view').hidden = false;
+    document.body.classList.toggle('role-limited', !isAdmin());
     var name = user.name || 'Admin';
-    var role = user.role || 'Admin';
+    var role = normRole(user.role);
     $$('.js-username').forEach(function (el) { el.textContent = name; });
     $$('.js-username-admin').forEach(function (el) { el.textContent = name + ' (' + role + ')'; });
     $$('.js-role').forEach(function (el) { el.textContent = role; });
@@ -2892,11 +3698,12 @@ body.modal-open{overflow:hidden}
   }
 
   function openConfirmGateModal(reason, plate) {
+    if (!isAdmin()) { toast('Buka palang hanya untuk akun ADMIN.', 'error'); return; }
     var user = currentUser() || { name: 'Admin', role: 'Petugas' };
     var detectedPlate = (plate && plate !== 'UNKNOWN' && plate !== 'MANUAL-WEB') ? plate : getLastDetectedPlate();
     pendingGatePlate = detectedPlate;
     pendingGateReason = reason || (detectedPlate ? ('Buka Manual Kendaraan ' + detectedPlate) : 'Override Manual Petugas via Website');
-    $('#conf-user-name').textContent = user.name + ' (' + (user.role || 'Petugas') + ')';
+    $('#conf-user-name').textContent = user.name + ' (' + normRole(user.role) + ')';
     $('#conf-time-str').textContent = fmtHMS(new Date()) + ' WIB';
     $('#conf-gate-reason').textContent = pendingGateReason + (detectedPlate ? (' (Plat: ' + detectedPlate + ')') : '');
     $('#confirm-gate-modal').hidden = false;
@@ -2910,6 +3717,7 @@ body.modal-open{overflow:hidden}
 
   // Kirim perintah buka palang. Log dicatat Mini PC saat palang benar-benar terbuka (tidak ditulis dashboard).
   async function sendGateOpen(reason, plate) {
+    if (!isAdmin()) throw new Error('Buka palang hanya untuk akun ADMIN.');
     if (USE_LOCAL_API) return localApi('/api/gate/open', { reason: reason, plate: plate }); // Langsung, tanpa internet
     var cfg = window.SUPABASE_CONFIG || {};
     if (!cfg.url || !cfg.anonKey || cfg.url.includes('YOUR_PROJECT_ID')) throw new Error('Konfigurasi Supabase belum disetel.');
@@ -2971,11 +3779,11 @@ body.modal-open{overflow:hidden}
     var st = $('#gate-current-status');
     if (st) {
       st.className = 'gcc-status open';
-      st.innerHTML = '<span class="live-dot" style="background:var(--green)"></span>PALANG TERBUKA (90°) | Silakan Melintas';
+      st.innerHTML = '<span class="live-dot" style="background:var(--green)"></span>PALANG TERBUKA | Silakan Melintas';
       setTimeout(function () {
         if (st) {
           st.className = 'gcc-status';
-          st.innerHTML = '<span class="live-dot" style="background:var(--red)"></span>Palang Tertutup (0°)';
+          st.innerHTML = '<span class="live-dot" style="background:var(--red)"></span>Palang Tertutup';
         }
       }, 7000);
     }
@@ -2998,6 +3806,7 @@ body.modal-open{overflow:hidden}
   }
 
   function openQuickRegModal(opts) {
+    if (!isAdmin()) { toast('Registrasi kendaraan hanya untuk akun ADMIN.', 'error'); return; }
     opts = opts || {};
     var isEdit = Boolean(opts.editId);
     var rawPlate = opts.plate || '';
@@ -3114,11 +3923,11 @@ body.modal-open{overflow:hidden}
         var st = $('#gate-current-status');
         if (st) {
           st.className = 'gcc-status open';
-          st.innerHTML = '<span class="live-dot" style="background:var(--green)"></span>PALANG TERBUKA (90°) | Quick-Register: ' + esc(plate);
+          st.innerHTML = '<span class="live-dot" style="background:var(--green)"></span>PALANG TERBUKA | Quick-Register: ' + esc(plate);
           setTimeout(function () {
             if (st) {
               st.className = 'gcc-status';
-              st.innerHTML = '<span class="live-dot" style="background:var(--red)"></span>Palang Tertutup (0°)';
+              st.innerHTML = '<span class="live-dot" style="background:var(--red)"></span>Palang Tertutup';
             }
           }, 7000);
         }
@@ -3185,7 +3994,7 @@ body.modal-open{overflow:hidden}
   function openLogoutModal() {
     var u = currentUser() || {};
     $('#logout-user-name').textContent = u.name || u.email || '-';
-    $('#logout-user-role').textContent = u.role || '-';
+    $('#logout-user-role').textContent = u.email ? normRole(u.role) : '-';
     $('#confirm-logout-modal').hidden = false;
     updateModalScrollLock();
     $('#confirm-logout-cancel').focus();
@@ -3278,7 +4087,7 @@ body.modal-open{overflow:hidden}
           return show('Email atau password salah.');
         }
         err.hidden = true;
-        setAuth({ email: user.email, name: user.name, role: user.role || 'Admin', token: user.token }, $('#remember').checked);
+        setAuth({ email: user.email, name: user.name, role: normRole(user.role), token: user.token }, $('#remember').checked);
         $('#login-pass').value = '';
         var live = true;
         try { live = localStorage.getItem('spg_live') !== '0'; } catch (e) { }
@@ -3286,7 +4095,7 @@ body.modal-open{overflow:hidden}
         loadLogs();
         loadVehicles();
         navigate('dashboard');
-        toast('Selamat datang, ' + user.name + ' (' + (user.role || 'Admin') + ')!', 'success');
+        toast('Selamat datang, ' + user.name + ' (' + normRole(user.role) + ')!', 'success');
       } catch (ex) {
         show('Gagal memverifikasi akun: ' + (ex.message || ex));
       } finally {
@@ -3457,6 +4266,30 @@ body.modal-open{overflow:hidden}
       });
     }
 
+    // HMI: klik area palang / panel box -> pop-up kontrol. Buka palang tetap lewat modal konfirmasi keamanan.
+    // Saat mode simulasi, pilihan di pop-up hanya menggerakkan data tiruan (tidak mengirim perintah ke gerbang)
+    $('#hmi-gate-hit').addEventListener('click', openHmiGateModal);
+    $('#hmi-gate-hit').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openHmiGateModal(); }
+    });
+    $('#hmi-gate-open').addEventListener('click', function () {
+      closeHmiGateModal();
+      if (hmiSim.on) return simScenario('HMI');
+      openConfirmGateModal('Buka palang via HMI');
+    });
+    $('#hmi-gate-beep').addEventListener('click', toggleHmiBuzzer);
+    $('#hmi-gate-cancel').addEventListener('click', closeHmiGateModal);
+    $('#hmi-gate-modal').addEventListener('click', function (e) { if (e.target === this) closeHmiGateModal(); });
+    // Mode simulasi HMI
+    $('#hmi-sim-toggle').addEventListener('click', function () { setHmiSim(!hmiSim.on); });
+    $('#hmi-sim-run').addEventListener('click', function () { simScenario($('#hmi-sim-scenario').value); });
+    $('#hmi-sim-stop').addEventListener('click', function () { simStop(false); });
+    $('#hmi-sim-reset').addEventListener('click', function () { simStop(true); });
+    $('#hmi-sim-ir1').addEventListener('click', function () { simSensor('ir1', !hmiSim.state.sensors.ir1); });
+    $('#hmi-sim-ir2').addEventListener('click', function () { simSensor('ir2', !hmiSim.state.sensors.ir2); });
+    $('#hmi-sim-tap').addEventListener('click', function () { simTap(SIM_UID); });
+    $('#hmi-sim-btn').addEventListener('click', function () { simScenario('MANUAL'); });
+
     // Quick-Register Buttons & Modal
     if ($('#sb-btn-quickreg')) {
       $('#sb-btn-quickreg').addEventListener('click', function () {
@@ -3570,7 +4403,7 @@ body.modal-open{overflow:hidden}
     $('#modal').addEventListener('click', function (e) { if (e.target === this) closeModal(); });
 
     // Prevent backdrop scroll wheel/touch
-    ['#modal', '#confirm-gate-modal', '#notif-summary-modal', '#quick-reg-modal'].forEach(function (id) {
+    ['#modal', '#confirm-gate-modal', '#hmi-gate-modal', '#notif-summary-modal', '#quick-reg-modal'].forEach(function (id) {
       var m = $(id);
       if (!m) return;
       m.addEventListener('wheel', function (e) {
@@ -3619,6 +4452,7 @@ body.modal-open{overflow:hidden}
       if (e.key === 'Escape') {
         closeModal();
         closeConfirmGateModal();
+        closeHmiGateModal();
         closeDeleteVehicleModal();
         closeLogoutModal();
         closeNotifSummaryModal();

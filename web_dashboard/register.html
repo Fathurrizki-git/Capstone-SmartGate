@@ -171,23 +171,6 @@ button,input,select{font-family:inherit}
 }
 .cat-opt input:checked + .cat-pill small{color:var(--cyan)}
 
-/* RFID Option Box */
-.rfid-mode-box{
-  border-radius:16px;padding:14px 16px;margin-bottom:18px;
-  background:linear-gradient(128deg,rgba(0,117,255,.14) 0%,rgba(44,217,255,.06) 100%);
-  border:1px solid rgba(44,217,255,.3);
-}
-.rfid-mode-head{
-  display:flex;align-items:flex-start;gap:10px;
-}
-.rfid-mode-title{font-weight:700;font-size:13px;color:#fff}
-.rfid-mode-desc{font-size:12px;color:var(--gray-300);margin-top:3px;line-height:1.45}
-.rfid-toggle-link{
-  display:inline-flex;align-items:center;gap:6px;margin-top:10px;
-  font-size:12px;font-weight:700;color:var(--cyan);background:transparent;border:0;
-  padding:0;cursor:pointer;
-}
-.rfid-toggle-link:hover{text-decoration:underline}
 
 /* Buttons */
 .btn{
@@ -413,43 +396,18 @@ button,input,select{font-family:inherit}
               <small>Sesuai KTM / Kartu Pegawai</small>
             </label>
             <div class="input-wrap">
-              <input type="text" id="reg-name" placeholder="Contoh: Muhammad Fathurrizki" autocomplete="name" required>
+              <input type="text" id="reg-name" placeholder="Masukkan nama lengkap" autocomplete="name" required>
             </div>
           </div>
 
           <!-- NIM / NIP -->
           <div class="field">
             <label for="reg-nim">
-              <span id="label-nim">4. Nomor Induk Mahasiswa (NIM)</span>
+              <span id="label-nim">4. NIM/NIP</span>
               <small>Wajib diisi</small>
             </label>
             <div class="input-wrap">
-              <input type="text" id="reg-nim" inputmode="numeric" placeholder="Contoh: 3332200001" required>
-            </div>
-          </div>
-
-          <!-- Metode Aktivasi Kartu RFID -->
-          <div class="rfid-mode-box">
-            <div class="rfid-mode-head">
-              <span style="font-size:20px;line-height:1">💳</span>
-              <div style="flex:1">
-                <div class="rfid-mode-title">Aktivasi Kartu RFID Otomatis (Auto-Bind)</div>
-                <div class="rfid-mode-desc" id="rfid-mode-desc">
-                  Anda <b>tidak perlu mengetik kode kartu RFID</b>. Cukup bawa kartu RFID yang dibagikan dan <b>TAP pada Gerbang Keluar</b>—sistem akan mengikat kartu tersebut ke plat Anda secara otomatis!
-                </div>
-                <button type="button" class="rfid-toggle-link" id="btn-toggle-rfid-input">
-                  <span>+ Punya USB RFID Reader / Ingin input UID kartu sekarang?</span>
-                </button>
-              </div>
-            </div>
-
-            <div id="manual-rfid-wrap" style="margin-top:12px" hidden>
-              <div class="input-wrap" style="background:rgba(6,11,38,.75)">
-                <input type="text" id="reg-rfid" placeholder="Tempelkan kartu ke USB Reader atau ketik UID..." autocomplete="off">
-              </div>
-              <div style="font-size:11px;color:var(--gray-400);margin-top:5px">
-                💡 Kosongkan kotak di atas jika ingin aktivasi otomatis (*Auto-Bind*) saat tap pertama di gerbang keluar.
-              </div>
+              <input type="text" id="reg-nim" inputmode="numeric" placeholder="Masukkan NIM/NIP" required>
             </div>
           </div>
 
@@ -536,13 +494,13 @@ button,input,select{font-family:inherit}
         <div class="field" style="margin-bottom:10px">
           <label for="adm-email"><span>Email Admin</span></label>
           <div class="input-wrap" style="height:42px">
-            <input type="email" id="adm-email" placeholder="admin@untirta.ac.id" autocomplete="username" required>
+            <input type="email" id="adm-email" placeholder="Masukkan email" autocomplete="username" required>
           </div>
         </div>
         <div class="field" style="margin-bottom:12px">
           <label for="adm-pass"><span>Password</span></label>
           <div class="input-wrap" style="height:42px">
-            <input type="password" id="adm-pass" placeholder="Masukkan password admin" autocomplete="current-password" required>
+            <input type="password" id="adm-pass" placeholder="Masukkan password" autocomplete="current-password" required>
           </div>
         </div>
         <div id="adm-login-msg" class="msg-box error" hidden style="margin-bottom:12px"></div>
@@ -554,10 +512,10 @@ button,input,select{font-family:inherit}
 
       <form id="form-lookup" style="margin-bottom:18px">
         <div class="field">
-          <label for="lookup-q"><span>Masukkan NIM / NIP atau Plat Nomor</span></label>
+          <label for="lookup-q"><span>NIM/NIP/Plat Nomor</span></label>
           <div style="display:flex;gap:8px">
             <div class="input-wrap" style="flex:1">
-              <input type="text" id="lookup-q" placeholder="Contoh: 3332200001 atau A 1234 BC" required>
+              <input type="text" id="lookup-q" placeholder="Masukkan NIM/NIP/Plat Nomor" required>
             </div>
             <button type="submit" class="btn btn-primary" id="btn-lookup">Cari</button>
           </div>
@@ -596,7 +554,7 @@ button,input,select{font-family:inherit}
         <form id="form-update-plate" hidden style="margin-top:16px;padding-top:16px;border-top:1px solid rgba(255,255,255,.1)">
           <div class="field">
             <label for="upd-plate">
-              <span>Ganti Plat Nomor Kendaraan (Akses Admin)</span>
+              <span>Ganti Plat Nomor Kendaraan</span>
             </label>
             <div class="input-wrap">
               <input type="text" id="upd-plate" placeholder="Ketik Plat Baru (contoh: B 4567 XYZ)" style="text-transform:uppercase;font-weight:700" required>
@@ -722,47 +680,6 @@ button,input,select{font-family:inherit}
     if (e.key === 'Backspace' && !this.value) pNumber.focus();
   });
 
-  // 2. Category Radio Change -> Update NIM/NIP Label
-  $$('input[name="category"]').forEach(function (radio) {
-    radio.addEventListener('change', function () {
-      var lbl = $('#label-nim');
-      var inp = $('#reg-nim');
-      if (this.value === 'STUDENT') {
-        lbl.textContent = '4. Nomor Induk Mahasiswa (NIM)';
-        inp.placeholder = 'Contoh: 3332200001';
-      } else if (this.value === 'LECTURER') {
-        lbl.textContent = '4. NIP / NIDN Dosen';
-        inp.placeholder = 'Contoh: 198501012010121001';
-      } else {
-        lbl.textContent = '4. NIP / ID Pegawai Civitas';
-        inp.placeholder = 'Contoh: 199002022015042001';
-      }
-    });
-  });
-
-  // 3. Toggle Optional RFID Input
-  $('#btn-toggle-rfid-input').addEventListener('click', function () {
-    var wrap = $('#manual-rfid-wrap');
-    var isHidden = wrap.hidden;
-    wrap.hidden = !isHidden;
-    this.querySelector('span').textContent = isHidden
-      ? '− Sembunyikan input UID manual (Gunakan Auto-Bind di Gerbang)'
-      : '+ Punya USB RFID Reader / Ingin input UID kartu sekarang?';
-    if (isHidden) {
-      $('#reg-rfid').focus();
-    } else {
-      $('#reg-rfid').value = '';
-    }
-  });
-
-  // Prevent Enter key inside RFID input from submitting prematurely if scanned via USB HID
-  $('#reg-rfid').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      this.blur();
-    }
-  });
-
   // 4. Tabs Switching
   function switchTab(tab) {
     var isReg = tab === 'reg';
@@ -820,7 +737,6 @@ button,input,select{font-family:inherit}
     var category = catEl ? catEl.value : 'STUDENT';
     var ownerName = ($('#reg-name').value || '').trim();
     var nimNip = ($('#reg-nim').value || '').trim();
-    var manualRfid = ($('#reg-rfid').value || '').trim().toUpperCase() || null;
 
     if (!ownerName) {
       showRegError('Nama Lengkap wajib diisi.');
@@ -848,32 +764,20 @@ button,input,select{font-family:inherit}
       var allVehicles = checkRes.ok ? (await checkRes.json()) : [];
 
       var existingByPlate = null;
-      var existingByRfid = null;
       allVehicles.forEach(function (v) {
         if (normalizePlate(v.plate) === normTarget) existingByPlate = v;
-        if (manualRfid && v.rfid_uid && String(v.rfid_uid).trim().toUpperCase() === manualRfid) {
-          existingByRfid = v;
-        }
       });
-
-      if (existingByRfid && (!existingByPlate || existingByRfid.id !== existingByPlate.id)) {
-        showRegError('Kartu RFID (' + manualRfid + ') sudah terdaftar pada kendaraan lain (' + existingByRfid.plate + ').');
-        btn.disabled = false;
-        btn.innerHTML = origHTML;
-        return;
-      }
 
       var savedRow = null;
 
       if (existingByPlate) {
-        // Jika plat sudah ada namun belum punya RFID (atau milik NIM yang sama), perbarui datanya
+        // Plat sudah ada: perbarui data pemilik (rfid_uid tidak diubah)
         var payloadUpdate = {
           plate: fullPlate,
           owner: ownerName,
           category: category,
           nim_nip: nimNip
         };
-        if (manualRfid) payloadUpdate.rfid_uid = manualRfid;
 
         var patchRes = await fetch(sb.base + '/rest/v1/registered_vehicles?id=eq.' + existingByPlate.id, {
           method: 'PATCH',
@@ -893,7 +797,7 @@ button,input,select{font-family:inherit}
           owner: ownerName,
           category: category,
           nim_nip: nimNip,
-          rfid_uid: manualRfid
+          rfid_uid: null    // kartu diikat otomatis (Auto-Bind) saat tap pertama di gerbang
         };
         var postRes = await fetch(sb.base + '/rest/v1/registered_vehicles', {
           method: 'POST',
@@ -917,12 +821,12 @@ button,input,select{font-family:inherit}
 
       var hasRfid = Boolean(savedRow.rfid_uid && String(savedRow.rfid_uid).trim());
       if (hasRfid) {
-        $('#suc-rfid-badge').innerHTML = '<span class="status-pill active">🟢 AKTIF (UID: ' + savedRow.rfid_uid + ')</span>';
+        $('#suc-rfid-badge').innerHTML = '<span class="status-pill active">🟢 AKTIF</span>';
         $('#suc-autobind-guide').innerHTML =
           '<b>✅ Kartu RFID Anda Sudah Aktif!</b><br>' +
-          'Kendaraan <b>' + (savedRow.plate || fullPlate) + '</b> dan kartu RFID <b>' + savedRow.rfid_uid + '</b> sudah terhubung. Saat keluar gerbang, cukup tap kartu Anda dan palang akan terbuka otomatis.';
+          'Kendaraan <b>' + (savedRow.plate || fullPlate) + '</b> dan kartu RFID Anda sudah terhubung. Saat keluar gerbang, cukup tap kartu Anda dan palang akan terbuka otomatis.';
       } else {
-        $('#suc-rfid-badge').innerHTML = '<span class="status-pill pending">⚡ SIAP AUTO-BIND DI GERBANG</span>';
+        $('#suc-rfid-badge').innerHTML = '<span class="status-pill pending">⚡ BELUM AKTIF</span>';
         $('#suc-autobind-guide').innerHTML =
           '<b>📌 Langkah Terakhir Saat Keluar Parkir (5 Detik):</b><br>' +
           '1. Bawa kendaraan Anda mendekati <b>Gerbang Keluar</b>.<br>' +
@@ -1150,9 +1054,9 @@ button,input,select{font-family:inherit}
     $('#upd-plate').value = v.plate || '';
     var hasRfid = Boolean(v.rfid_uid && String(v.rfid_uid).trim());
     if (hasRfid) {
-      $('#chk-rfid-status').innerHTML = '<span class="status-pill active">🟢 AKTIF (UID: ' + v.rfid_uid + ')</span>';
+      $('#chk-rfid-status').innerHTML = '<span class="status-pill active">🟢 AKTIF</span>';
     } else {
-      $('#chk-rfid-status').innerHTML = '<span class="status-pill pending">⚡ MENUNGGU TAP PERTAMA DI GERBANG</span>';
+      $('#chk-rfid-status').innerHTML = '<span class="status-pill pending">⚡ BELUM AKTIF</span>';
     }
   }
 

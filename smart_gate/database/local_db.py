@@ -74,6 +74,11 @@ class LocalDBError(Exception):
     """Database lokal tidak dapat diakses (service PostgreSQL mati / belum dikonfigurasi)."""
 
 
+def normalize_role(role) -> str:
+    """Hanya dua role akun dashboard: ADMIN dan USER (nilai lain, mis. SATPAM lama, dianggap USER)."""
+    return "ADMIN" if str(role or "").strip().upper() == "ADMIN" else "USER"
+
+
 def normalize_plate(plate: str) -> str:
     """Normalisasi plat nomor: hilangkan spasi/simbol dan jadikan huruf kapital."""
     if not plate:
@@ -380,8 +385,9 @@ class LocalDB:
                 continue
             seen.add(email)
             current = local.get(email)
+            role = normalize_role(ru.get("role"))
             same_password = current is not None and verify_password(ru["password"], current["password_hash"])
-            if same_password and current["name"] == ru.get("name") and current["role"] == ru.get("role"):
+            if same_password and current["name"] == ru.get("name") and current["role"] == role:
                 continue
             pw_hash = current["password_hash"] if same_password else hash_password(ru["password"])
             self._query(
@@ -389,7 +395,7 @@ class LocalDB:
                    VALUES (%s, %s, %s, %s, %s, NOW())
                    ON CONFLICT (email) DO UPDATE SET remote_id = EXCLUDED.remote_id, name = EXCLUDED.name,
                        password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, updated_at = NOW()""",
-                (ru.get("id"), ru.get("name") or email, email, pw_hash, ru.get("role") or "SATPAM"))
+                (ru.get("id"), ru.get("name") or email, email, pw_hash, role))
         for email in set(local) - seen:
             self._query("DELETE FROM users WHERE email = %s", (email,))
         return len(seen)

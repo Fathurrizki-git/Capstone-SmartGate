@@ -8,9 +8,14 @@ Setiap putaran (config.SYNC_INTERVAL detik, atau segera saat ada log/perubahan b
   4. Kirim Security Notification baru               (lokal -> Supabase, tabel security_alerts)
   5. Ambil akun petugas (tiap 60 detik)               (Supabase -> lokal: login dashboard lokal saat offline)
 
-Perintah buka gerbang dari dashboard Netlify (tabel gate_commands) dipantau di thread
-terpisah setiap 1 detik. Perintah yang lebih tua dari GATE_COMMAND_MAX_AGE detik
+Perintah dari dashboard Netlify (tabel gate_commands, kolom command: OPEN_GATE / CAPTURE / BEEP / BUZZER_ON / BUZZER_OFF)
+dipantau di thread terpisah setiap 1 detik. Perintah yang lebih tua dari GATE_COMMAND_MAX_AGE detik
 (misal dikirim saat Mini PC offline) ditandai EXPIRED agar palang tidak terbuka tiba-tiba.
+
+Status gerbang untuk halaman HMI Netlify (SystemStatus.snapshot via status_provider) dikirim di thread
+ketiga ke tabel system_status (satu baris per GATE_ID): segera saat ada perubahan (dicek tiap
+STATUS_PUSH_INTERVAL detik) dan minimal tiap STATUS_HEARTBEAT detik. Kolom seq naik setiap kiriman,
+sehingga browser bisa mendeteksi Mini PC offline tanpa bergantung pada jam Mini PC.
 
 Saat internet terputus, semua data tetap tersimpan di lokal dan dikirim setelah online kembali.
 """
@@ -21,6 +26,7 @@ from datetime import datetime, timezone
 import requests
 import config
 from smart_gate.database.local_db import LocalDBError, LOG_FIELDS, VEHICLE_FIELDS, _parse_ts
+from smart_gate.system_status import HMI_COMMANDS
 
 USERS_PULL_INTERVAL = 60
 
@@ -41,6 +47,9 @@ class SyncWorker:
         self.has_log_uuid = None            # Kolom vehicle_logs.client_uuid tersedia di Supabase?
         self.has_vehicle_updated_at = None  # Kolom registered_vehicles.updated_at tersedia di Supabase?
         self.has_security_alerts = None     # Tabel security_alerts tersedia di Supabase?
+        self.status_provider = None         # SystemStatus.snapshot (diset main.py) untuk HMI Netlify
+        self.has_system_status = None       # Tabel system_status tersedia di Supabase?
+        self._status_seq = 0
         self._last_users_pull = 0.0
         self._lock = threading.Lock()
         self._wake = threading.Event()
@@ -59,6 +68,7 @@ class SyncWorker:
 
         threading.Thread(target=self._sync_loop, daemon=True).start()
         threading.Thread(target=self._command_loop, daemon=True).start()
+        threading.Thread(target=self._status_loop, daemon=True).start()
 
     # ── Utilitas ───────────────────────────────────
     def _req(self, method, path, timeout=8, headers=None, **kwargs):
@@ -276,7 +286,9 @@ class SyncWorker:
         created = _parse_ts(cmd.get("created_at"))
         age = (datetime.now(timezone.utc) - created).total_seconds() if created else 0
         expired = age > self.command_max_age
-        status = "EXPIRED" if expired else "EXECUTED"
+        command = str(cmd.get("command") or "OPEN_GATE").strip().upper()
+        unknown = command not in HMI_COMMANDS
+        status = "EXPIRED" if (expired or unknown) else "EXECUTED"
 
         # Filter status=eq.PENDING mencegah satu perintah dieksekusi dua kali
         res = self._req('PATCH', f"gate_commands?id=eq.{cmd['id']}&status=eq.PENDING",
@@ -284,11 +296,70 @@ class SyncWorker:
                         headers={"Prefer": "return=representation"}, timeout=4)
         if res.status_code != 200 or not res.json():
             return
+        if unknown:
+            print(f"  [REMOTE] Perintah '{command}' dari {cmd.get('operator_name')} tidak dikenal, diabaikan.")
+            return
         if expired:
-            print(f"  [REMOTE] Perintah buka gerbang dari {cmd.get('operator_name')} diabaikan "
+            print(f"  [REMOTE] Perintah {HMI_COMMANDS[command].lower()} dari {cmd.get('operator_name')} diabaikan "
                   f"(sudah {int(age)} detik, batas {self.command_max_age} detik).")
             return
-        self.commands.put({**cmd, "source": "NETLIFY"})
+        self.commands.put({**cmd, "command": command, "source": "NETLIFY"})
+
+    # ── Status Gerbang untuk HMI Netlify ───────────
+    @staticmethod
+    def _status_signature(snap: dict) -> dict:
+        """Snapshot tanpa field yang selalu berubah, untuk mendeteksi perubahan berarti."""
+        sig = {k: v for k, v in snap.items() if k not in ("time", "stage_seconds", "cloud")}
+        sig["cloud_online"] = (snap.get("cloud") or {}).get("online")
+        return sig
+
+    def _status_loop(self):
+        push_every = getattr(config, 'STATUS_PUSH_INTERVAL', 1.0)
+        heartbeat = getattr(config, 'STATUS_HEARTBEAT', 5.0)
+        last_sig, last_push, retry_at = None, 0.0, 0.0
+        while not self._stop.is_set():
+            self._stop.wait(push_every)
+            provider = self.status_provider
+            if provider is None or time.time() < retry_at:
+                continue
+            try:
+                snap = provider()
+                sig = self._status_signature(snap)
+                if sig == last_sig and time.time() - last_push < heartbeat:
+                    continue
+                if self._push_status(snap):
+                    last_sig, last_push = sig, time.time()
+                else:
+                    retry_at = time.time() + 60  # Tabel belum dibuat: cek lagi 1 menit kemudian
+            except requests.RequestException:
+                retry_at = time.time() + 5
+            except Exception as e:
+                print(f"  [SYNC WARN] Gagal membaca status gerbang untuk HMI: {e}")
+                retry_at = time.time() + 5
+
+    def _push_status(self, snap: dict) -> bool:
+        """Upsert satu baris system_status. False jika tabel belum ada / ditolak (400/404)."""
+        self._status_seq += 1
+        body = {"gate_id": snap.get("gate_id", "EXIT-1"), "seq": self._status_seq, "state": snap}
+        res = self._req('POST', 'system_status?on_conflict=gate_id', json=body, timeout=4,
+                        headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
+        ok = res.status_code in (200, 201, 204)
+        if not ok and self.has_system_status is not False:
+            print(f"[WARN] Tabel system_status belum ada di Supabase ({res.status_code}): halaman HMI Netlify "
+                  "tidak mendapat data. Jalankan bagian 6 supabase/migration_sync.sql di SQL Editor Supabase.")
+        self.has_system_status = ok
+        return ok
+
+    def _push_offline_status(self):
+        """Saat main.py ditutup: tandai gerbang offline agar HMI Netlify tidak menampilkan data lama."""
+        if not (self.enabled and self.has_system_status and self.status_provider):
+            return
+        try:
+            snap = self.status_provider()
+            snap["shutdown"] = True
+            self._push_status(snap)
+        except Exception:
+            pass
 
     # ── Status ─────────────────────────────────────
     def status(self) -> dict:
@@ -308,3 +379,4 @@ class SyncWorker:
     def stop(self):
         self._stop.set()
         self._wake.set()
+        self._push_offline_status()

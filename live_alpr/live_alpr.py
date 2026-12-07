@@ -1,8 +1,8 @@
 """
 Live ALPR: membaca plat terus-menerus dari webcam, ditonton lewat browser (tema dashboard Smart Gate).
 
-    python scripts/live_alpr.py                 # buka http://<IP-Mini-PC>:5051
-    python scripts/live_alpr.py --port 5052 --width 1280 --stable 3
+    python live_alpr/live_alpr.py                 # buka http://<IP-Mini-PC>:5051
+    python live_alpr/live_alpr.py --port 5052 --width 1280 --stable 3
 
 Tampilan di atas video:
     kiri atas   : FPS model ALPR
@@ -10,7 +10,7 @@ Tampilan di atas video:
     kanan bawah : versi ALPR
 Kotak plat digambar di video: hijau = sesuai pola plat Indonesia, merah = tidak sesuai.
 
-Tampilan halaman ada di web_dashboard/live_alpr.html (memakai aset web_dashboard/img).
+Tampilan halaman ada di live_alpr/live_alpr.html (memakai aset web_dashboard/img).
 Tidak mengubah main.py. Hentikan dulu service gerbang agar kamera tidak dipakai dua program:
     sudo systemctl stop smartgate
 """
@@ -28,6 +28,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+# Harus diset SEBELUM cv2 di-import: tanpa ini backend MSMF gagal / lambat membuka webcam di Windows
+os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
+
 import cv2
 
 import config
@@ -42,7 +45,7 @@ def alpr_version(runtime='ONNX Runtime CPU', ocr_name='PP-OCRv5'):
     """Versi ALPR: config.ALPR_VERSION bila ada, selain itu tanggal file model.
     ocr_name = nama mesin OCR dari LocalALPR.ocr_name (mis. 'fast-plate-ocr cct-xs-v2' / 'PP-OCRv5')."""
     v = getattr(config, 'ALPR_VERSION', None)
-    model_dir = getattr(config, 'ALPR_MODEL_DIR', 'alpr_model/weights26')
+    model_dir = getattr(config, 'ALPR_MODEL_DIR', 'alpr_model/weightsnew')
     det = os.path.join(model_dir if os.path.isabs(model_dir) else os.path.join(ROOT, model_dir),
                        getattr(config, 'ALPR_DET_FILE', 'plate_det.onnx') or 'plate_det.onnx')
     stamp = time.strftime('%d %b %Y', time.localtime(os.path.getmtime(det))) if os.path.exists(det) else '-'
@@ -183,12 +186,21 @@ def make_handler(live):
                         self._send(f.read(), ctype)
                 else:
                     self.send_error(404)
+            elif path == '/snapshot':
+                jpg = live.annotated_jpeg()
+                if jpg is None:
+                    self.send_error(503)
+                else:
+                    self._send(jpg, 'image/jpeg', cache=False)
             elif path == '/stream':
                 self.send_response(200)
                 self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
-                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Cache-Control', 'no-cache, private, no-store, must-revalidate')
+                self.send_header('Pragma', 'no-cache')
                 self.end_headers()
                 try:
+                    import socket
+                    self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                     while not live.stop.is_set():
                         jpg = live.annotated_jpeg()
                         if jpg is None:
@@ -196,6 +208,7 @@ def make_handler(live):
                             continue
                         self.wfile.write(b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '
                                          + str(len(jpg)).encode() + b'\r\n\r\n' + jpg + b'\r\n')
+                        self.wfile.flush()
                         time.sleep(1 / 15)          # tayangan +-15 fps
                 except (BrokenPipeError, ConnectionResetError):
                     pass                            # browser ditutup

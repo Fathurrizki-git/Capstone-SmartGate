@@ -34,7 +34,6 @@ import argparse
 os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
 
 import cv2
-import numpy as np
 
 import config
 from smart_gate.vision.camera import CameraStream
@@ -44,6 +43,7 @@ from smart_gate.vision.local_alpr import create_alpr
 from smart_gate.database.gate_database import GateDatabase
 from smart_gate.database.local_db import normalize_plate
 from smart_gate.web.stream_server import VideoStreamServer
+from smart_gate.system_status import SystemStatus
 import threading
 
 
@@ -62,6 +62,12 @@ class SmartParkingExitGate:
         # 2. Inisialisasi Database Lokal (+ sinkron Supabase di background) & AI API
         self.db = GateDatabase()
         self.api = create_alpr()   # config.ALPR_ENGINE: LOCAL (ONNX di Mini PC) / CLOUD (Plate Recognizer)
+
+        # Status gerbang untuk halaman HMI (API lokal /api/system/status & tabel Supabase system_status)
+        self.status = SystemStatus(self.hw, self.db)
+        self.db.status_provider = self.status.snapshot
+        self.db.sync.status_provider = self.status.snapshot
+        self.remote_trigger = None   # Nama operator jika capture dipicu dari HMI web
 
         # 3. Inisialisasi Live Web Stream Server (Port 5050)
         self.stream_server = None
@@ -230,6 +236,7 @@ class SmartParkingExitGate:
         Kirim hasil snapshot sistem (citra capture + anotasi deteksi plat) ke halaman Security Notification.
         image=None hanya memperbarui status/pesan snapshot terakhir (mis. hasil verifikasi setelah tap RFID).
         """
+        self.status.set_result(status=status, message=message, plate=plate, confidence=confidence, owner=owner)
         if not self.stream_server:
             return
         info = {"status": status, "message": message}
@@ -268,7 +275,7 @@ class SmartParkingExitGate:
                 "HATI-HATI DI JALAN:)"
             )
 
-        # 2. Buka Palang Gerbang Keluar (90 Derajat)
+        # 2. Buka Palang Gerbang Keluar (config.SERVO_OPEN_ANGLE)
         self.hw.open_gate()
 
         # 4. Kirim Data Lengkap ke Supabase (vehicle_logs)
@@ -288,6 +295,7 @@ class SmartParkingExitGate:
         plate = info.get("plate", "TIDAK DIKENAL")
         rfid = info.get("rfid_uid", "-")
         status = info.get("status", "TIDAK TERDAFTAR")
+        self.status.set_stage("DENIED", reason)
 
         if reason == "RFID_MISMATCH":
             print(f"\n>>> [AKSES DITOLAK \u26a0\ufe0f] KARTU TIDAK SESUAI DENGAN PLAT: {plate} vs RFID {rfid}")
@@ -331,6 +339,7 @@ class SmartParkingExitGate:
 
         time.sleep(3.0)
         self.hw.lcd.display_standby()
+        self.status.set_stage("STANDBY")
 
     def handle_manual_override(self):
         """Buka gerbang keluar manual via Push Button oleh Petugas (Tamu/Belum Terdaftar)."""
@@ -375,7 +384,7 @@ class SmartParkingExitGate:
         self.hw.lcd.display(
             "** REMOTE BUKA WEB *",
             f"PETUGAS: {operator[:11]}",
-            "PALANG DIBUKA (90*) ",
+            "PALANG DIBUKA       ",
             "SILAKAN MELINTAS... "
         )
         self.hw.open_gate()
@@ -410,6 +419,24 @@ class SmartParkingExitGate:
         # Keamanan & Penutup Palang Otomatis (Sensor IR 2 + Safety Timer)
         self.wait_and_close_gate()
 
+    def handle_remote_command(self, cmd: dict):
+        """Perintah dari HMI / dashboard (lokal atau Netlify): OPEN_GATE, CAPTURE, BEEP, BUZZER_ON, BUZZER_OFF."""
+        command = (cmd.get("command") or "OPEN_GATE").upper()
+        operator = cmd.get("operator_name") or "Petugas Web"
+        if command == "OPEN_GATE":
+            self.handle_web_remote_override(cmd)
+        elif command == "CAPTURE":
+            # Diproses di putaran berikutnya seperti tombol SPASI (lewat alur verifikasi normal)
+            self.remote_trigger = operator
+        elif command == "BEEP":
+            print(f"\n[HMI] Tes buzzer oleh {operator}.")
+            self.hw.buzzer_beep(0.15, 2)
+        elif command in ("BUZZER_ON", "BUZZER_OFF"):
+            # Latch: buzzer menyala terus sampai dimatikan lagi dari HMI (tidak ikut mati saat palang menutup)
+            on = command == "BUZZER_ON"
+            print(f"\n[HMI] Buzzer {'DINYALAKAN (latch)' if on else 'DIMATIKAN'} oleh {operator}.")
+            self.hw.buzzer_latch(on)
+
     def wait_and_close_gate(self):
         """
         Logika Penutup Palang Otomatis Berbasis 2 Sensor Infrared (Bebas Bug):
@@ -425,21 +452,25 @@ class SmartParkingExitGate:
            PROTEKSI RE-TRIGGER: Jika Sensor IR 2 terhalang kembali selama countdown
            (misal kendaraan panjang / ada mobil lain menempel), timer otomatis DIRESET
            dan kembali menunggu sensor bebas agar palang tidak pernah menimpa kendaraan!
-        4. Setelah timer selesai dan aman, buzzer berbunyi singkat & palang ditutup ke 0 derajat.
+        4. Setelah timer selesai dan aman, buzzer berbunyi singkat & palang ditutup (config.SERVO_CLOSE_ANGLE).
         """
+        self.status.set_stage("GATE_OPEN")
         if not self.hw.is_connected:
             # Mode Simulasi (ESP32 belum terhubung)
             print("  [SIMULASI] Menunggu kendaraan melaju menuju Sensor IR 2 (Setelah Palang)...")
             time.sleep(1.2)
             print("  [SIMULASI] Sensor IR 2 TERDETEKSI (Kendaraan sedang melintas di bawah palang).")
+            self.status.set_stage("PASSING", "simulasi")
             time.sleep(1.2)
             print("  [SIMULASI] Sensor IR 2 BEBAS (Kendaraan telah melewati palang).")
             print(f"  [SIMULASI] Menjalankan safety timer {config.GATE_CLOSE_DELAY} detik sebelum menutup palang...")
+            self.status.set_stage("CLOSING", "simulasi")
             time.sleep(config.GATE_CLOSE_DELAY)
             self.hw.close_gate()
-            print("  [GERBANG] Palang berhasil ditutup kembali (0 derajat).")
+            print("  [GERBANG] Palang berhasil ditutup kembali.")
             time.sleep(1.0)
             self.hw.lcd.display_standby()
+            self.status.set_stage("STANDBY")
             return
 
         start_time = time.time()
@@ -451,7 +482,7 @@ class SmartParkingExitGate:
             "  SILAKAN MELINTAS  ",
             "   HATI-HATI JALAN  ",
             "MENUJU SENSOR 2...  ",
-            "PALANG TERBUKA (90*)"
+            "   PALANG TERBUKA   "
         )
 
         # -----------------------------------------------------------------
@@ -474,18 +505,20 @@ class SmartParkingExitGate:
             self.hw.close_gate()
             time.sleep(1.0)
             self.hw.lcd.display_standby()
+            self.status.set_stage("STANDBY")
             return
 
         # -----------------------------------------------------------------
         # TAHAP 2: Tunggu kendaraan SELESAI melintasi Sensor IR 2
         # (Sensor 2 harus kembali HIGH / tidak terhalang)
         # -----------------------------------------------------------------
+        self.status.set_stage("PASSING")
         print("  [IR 2 PROSES] Kendaraan sedang melintas. Menunggu seluruh bodi melewati Sensor 2...")
         self.hw.lcd.display(
             " KENDARAAN MELINTAS ",
             "   JANGAN BERHENTI  ",
             "MELEWATI SENSOR 2...",
-            "PALANG TERBUKA (90*)"
+            "   PALANG TERBUKA   "
         )
 
         stuck_timeout = 25.0
@@ -503,13 +536,15 @@ class SmartParkingExitGate:
         # Dengan re-trigger protection: jika Sensor 2 terhalang lagi, reset timer!
         # -----------------------------------------------------------------
         print(f"  [SAFETY TIMER] Memulai timer penutup {close_delay} detik...")
-        
+        self.status.set_stage("CLOSING")
+
         timer_remaining = close_delay
         interval = 0.1
         while timer_remaining > 0:
             # Re-trigger protection: Jika ada kendaraan susulan / objek terdeteksi lagi di IR 2
             if self.hw.is_vehicle_at_sensor2():
                 print("  [RE-TRIGGER \u26a0\ufe0f] Sensor IR 2 kembali terhalang! Mereset safety timer...")
+                self.status.set_stage("PASSING", "timer direset")
                 self.hw.lcd.display(
                     "OBJEK TERDETEKSI IR2",
                     "MENUNGGU BEBAS...   ",
@@ -519,6 +554,7 @@ class SmartParkingExitGate:
                 while self.hw.is_vehicle_at_sensor2():
                     time.sleep(0.1)
                 timer_remaining = close_delay # Reset timer penuh
+                self.status.set_stage("CLOSING", "timer direset")
                 continue
 
             self.hw.lcd.display(
@@ -531,10 +567,10 @@ class SmartParkingExitGate:
             timer_remaining -= interval
 
         # -----------------------------------------------------------------
-        # TAHAP 4: Tutup Palang (buzzer mati otomatis setelah palang tiba di 0 derajat)
+        # TAHAP 4: Tutup Palang (buzzer mati otomatis setelah palang tiba di posisi tertutup)
         # -----------------------------------------------------------------
         self.hw.close_gate()
-        print("  [GERBANG] Palang berhasil ditutup kembali (0 derajat).")
+        print("  [GERBANG] Palang berhasil ditutup kembali.")
 
         self.hw.lcd.display(
             " GERBANG KELUAR FT  ",
@@ -550,6 +586,7 @@ class SmartParkingExitGate:
             time.sleep(0.2)
 
         self.hw.lcd.display_standby()
+        self.status.set_stage("STANDBY")
 
     def _reset_unreg_session(self):
         self._unreg_counts = {}
@@ -584,7 +621,15 @@ class SmartParkingExitGate:
         self.db.log_vehicle(plate_text=info["plate"], confidence=confidence, direction="OUT",
                             method="ALPR", custom_info=info)
 
-    def process_dual_verification(self, initial_rfid: str = None, frame = None, rescan: bool = False):
+    def process_dual_verification(self, initial_rfid: str = None, frame=None, rescan: bool = False):
+        """Jalankan verifikasi ganda sambil memperbarui tahap proses untuk halaman HMI."""
+        self.status.set_stage("RESCAN" if rescan else "CAPTURE")
+        try:
+            self._process_dual_verification(initial_rfid=initial_rfid, frame=frame, rescan=rescan)
+        finally:
+            self.status.set_stage("RESCAN" if self._rescan_pending else "STANDBY")
+
+    def _process_dual_verification(self, initial_rfid: str = None, frame = None, rescan: bool = False):
         """
         Alur Verifikasi Ganda:
         1. Baca Plat Nomor dari Kamera USB.
@@ -698,7 +743,7 @@ class SmartParkingExitGate:
                     "MEMASTIKAN PLAT...  ",
                     f"PLAT: {plate_text[:14]}",
                     f"PINDAI ULANG {count}/{need}",
-                    "MOHON TETAP DI TEMPAT"
+                    "MOHON TETAP DITEMPAT"
                 )
                 time.sleep(getattr(config, 'UNREG_RESCAN_DELAY', 0.3))
                 self._rescan_pending = True  # loop utama langsung memindai lagi tanpa menunggu pemicu
@@ -726,6 +771,7 @@ class SmartParkingExitGate:
             # Pengendara belum tap kartu, minta tap sekarang
             timeout = getattr(config, 'RFID_WAIT_TIMEOUT', 12.0)
             self._publish_capture(status="WAIT_RFID", owner=veh_precheck.get("owner_name") or "-", message="Plat terdaftar, menunggu tap kartu RFID...")
+            self.status.set_stage("WAIT_RFID", plate_text)
             start_wait = time.time()
             self.hw.buzzer_beep(0.1, 1)
 
@@ -781,6 +827,7 @@ class SmartParkingExitGate:
                             # Simulasi kartu RFID baru yang di-tap oleh pengendara belum terdaftar
                             rfid_uid = f"0008{int(time.time()) % 1000000:06d}"
                         print(f"  [SIMULASI PC \u2705] Tap RFID disimulasikan via Terminal/Kamera: {rfid_uid}")
+                        self.status.mark_rfid(rfid_uid)
                         break
                     elif k == ord('m') or k == ord('M') or self.terminal_manual:
                         self.terminal_manual = False
@@ -800,6 +847,7 @@ class SmartParkingExitGate:
                     else:
                         rfid_uid = f"0008{int(time.time()) % 1000000:06d}"
                     print(f"  [SIMULASI PC \u2705] Tap RFID disimulasikan via Terminal VSCode: {rfid_uid}")
+                    self.status.mark_rfid(rfid_uid)
                     break
 
                 # Cek jika tombol manual ditekan petugas selama menunggu
@@ -812,6 +860,7 @@ class SmartParkingExitGate:
                 rfid_uid = self.hw.get_scanned_rfid()
                 if rfid_uid:
                     print(f"  [RFID OK] Kartu di-tap: UID {rfid_uid}")
+                    self.status.mark_rfid(rfid_uid)
                     break
 
                 if rf_frame is None:
@@ -833,6 +882,7 @@ class SmartParkingExitGate:
             return
 
         # 3. VERIFIKASI GANDA (PLAT & RFID HARUS MATCH)
+        self.status.set_stage("VERIFY", plate_text)
         self.hw.lcd.display(
             "MEMVERIFIKASI DATA..",
             f"PLAT: {plate_text[:14]}",
@@ -934,7 +984,8 @@ class SmartParkingExitGate:
                     if self._unreg_total:
                         self._reset_unreg_session()
                 ir_triggered = ir_raw and not self._ir1_locked
-                space_triggered = (key == ord(' ') or key == 13 or self.terminal_trigger)
+                hmi_operator = self.remote_trigger
+                space_triggered = (key == ord(' ') or key == 13 or self.terminal_trigger or bool(hmi_operator))
 
                 # Pindai ulang otomatis (konfirmasi plat tidak terdaftar); batal jika kendaraan sudah pergi
                 rescan = self._rescan_pending
@@ -947,8 +998,14 @@ class SmartParkingExitGate:
                     # Frame baru diambil di dalam proses (read_fresh) agar tidak memakai gambar yang sama
                     self.process_dual_verification(rescan=True)
                 elif ir_triggered or space_triggered:
-                    trigger_src = "SENSOR INFRARED 1" if ir_triggered else "TOMBOL [SPASI] (Terminal VSCode / Kamera)"
+                    if ir_triggered:
+                        trigger_src = "SENSOR INFRARED 1"
+                    elif hmi_operator and not (key == ord(' ') or key == 13 or self.terminal_trigger):
+                        trigger_src = f"HMI WEB (oleh {hmi_operator})"
+                    else:
+                        trigger_src = "TOMBOL [SPASI] (Terminal VSCode / Kamera)"
                     self.terminal_trigger = False
+                    self.remote_trigger = None
                     print(f"\n[TRIGGER] Kendaraan terdeteksi via {trigger_src}!")
 
                     if getattr(config, 'SHOW_PREVIEW', True) and current_frame is not None:
@@ -975,13 +1032,14 @@ class SmartParkingExitGate:
                 # 6. Pemicu Kartu: Jika pengendara men-tap RFID duluan sebelum IR
                 scanned_rfid = self.hw.get_scanned_rfid()
                 if scanned_rfid:
+                    self.status.mark_rfid(scanned_rfid)
                     self.process_dual_verification(initial_rfid=scanned_rfid, frame=current_frame)
 
-                # 7. Pemicu Remote Web: perintah buka palang dari dashboard lokal / Netlify
+                # 7. Pemicu Remote Web: perintah HMI / buka palang dari dashboard lokal / Netlify
                 #    (dipantau thread sync di background, di sini hanya mengambil antrean tanpa menunggu)
                 remote_cmd = self.db.get_pending_gate_command()
                 if remote_cmd:
-                    self.handle_web_remote_override(remote_cmd)
+                    self.handle_remote_command(remote_cmd)
 
                 if not previewed:
                     time.sleep(0.04)

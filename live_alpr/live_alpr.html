@@ -69,7 +69,7 @@ footer{margin-top:12px;font-size:12px;color:var(--gray-500);text-align:center}
 </header>
 <div class="card">
   <div class="stage">
-    <img class="video" src="stream" alt="Video webcam">
+    <img class="video" id="videoImg" src="stream" alt="Video webcam">
     <div class="hud tl"><div class="fps" id="fps">0.0</div><div class="fps-unit">FPS</div></div>
     <div class="hud tr">
       <div class="label">Plat terakhir</div>
@@ -91,6 +91,16 @@ footer{margin-top:12px;font-size:12px;color:var(--gray-500);text-align:center}
 </div>
 <script>
 const $ = id => document.getElementById(id);
+const vImg = $('videoImg');
+let snapMode = false;
+function pumpSnapshot() {
+  if (!snapMode) return;
+  const im = new Image();
+  im.onload = () => { vImg.src = im.src; setTimeout(pumpSnapshot, 80); };
+  im.onerror = () => setTimeout(pumpSnapshot, 500);
+  im.src = 'snapshot?t=' + Date.now();
+}
+vImg.onerror = () => { if (!snapMode) { snapMode = true; pumpSnapshot(); } };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const dur = s => s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' m ' + (s % 60) + ' s' : Math.floor(s / 3600) + ' j ' + Math.floor(s % 3600 / 60) + ' m';
 async function tick() {

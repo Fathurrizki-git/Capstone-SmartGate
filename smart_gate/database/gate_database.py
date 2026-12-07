@@ -55,6 +55,7 @@ class GateDatabase:
         self.local = LocalDB()
         self.commands = queue.Queue()
         self.sync = SyncWorker(self.local, self.commands)
+        self.status_provider = None  # SystemStatus.snapshot, diset main.py (halaman HMI)
         self._last_db_warning = 0.0
 
     def _warn_db(self, err):
@@ -248,7 +249,17 @@ class GateDatabase:
 
     def open_gate(self, operator_name: str, reason: str = "", plate: str = ""):
         """Perintah buka gerbang dari dashboard lokal: langsung masuk antrean (tanpa lewat internet)."""
-        self.commands.put({"operator_name": operator_name, "reason": reason, "plate": plate, "source": "LOCAL"})
+        self.commands.put({"command": "OPEN_GATE", "operator_name": operator_name, "reason": reason,
+                           "plate": plate, "source": "LOCAL"})
+
+    def send_command(self, command: str, operator_name: str):
+        """Perintah HMI lain dari dashboard lokal (CAPTURE / BEEP / BUZZER_ON / BUZZER_OFF), lewat antrean yang sama."""
+        self.commands.put({"command": command, "operator_name": operator_name, "source": "LOCAL"})
+
+    def system_status(self):
+        """Snapshot SystemStatus (diisi main.py lewat status_provider). None jika main.py belum siap."""
+        provider = getattr(self, "status_provider", None)
+        return provider() if provider else None
 
     def status(self) -> dict:
         return {**self.sync.status(), "local_db": self.local.available}

@@ -11,6 +11,7 @@ Perintah Mini PC -> ESP32:
   SERVO:<derajat>            -> putar servo palang (0-180)
   BEEP:<durasi_ms>:<jumlah>  -> bunyi buzzer pendek berulang
   ALERT:<durasi_ms>          -> bunyi alarm panjang
+  BUZZ:ON / BUZZ:OFF         -> buzzer menyala terus / mati (palang terbuka & latch HMI)
   LCD:<b1>|<b2>|<b3>|<b4>    -> tulis 4 baris LCD 20x4
   LCDCLR                     -> bersihkan LCD
 

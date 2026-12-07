@@ -15,6 +15,9 @@ Endpoint (semua kecuali /api/login wajib header  Authorization: Bearer <token>):
   POST /api/vehicles/delete  {id}
   POST /api/gate/open        {reason, plate}              -> palang dibuka langsung (tanpa internet)
   GET  /api/sync                                          -> status database lokal & sinkronisasi Supabase
+  GET  /api/system/status                                 -> kondisi gerbang saat ini untuk halaman HMI
+                                                             (sensor, palang, LCD, tahap proses, koneksi)
+  POST /api/system/command   {command, reason?, plate?}   -> perintah HMI: OPEN_GATE / CAPTURE / BEEP / BUZZER_ON / BUZZER_OFF
 """
 
 import json
@@ -22,6 +25,7 @@ from decimal import Decimal
 from datetime import datetime
 from urllib.parse import urlparse, parse_qs
 from smart_gate.database.local_db import LocalDBError
+from smart_gate.system_status import HMI_COMMANDS
 
 try:
     from psycopg import IntegrityError
@@ -125,6 +129,10 @@ def handle(handler, method: str, path: str, db):
             return send_json(handler, 200, {"times": db.list_out_times(since, until)})
         if method == "GET" and path == "/api/vehicles":
             return send_json(handler, 200, {"vehicles": [_vehicle_out(r) for r in db.list_vehicles()]})
+        # Role USER hanya monitoring: ubah/hapus kendaraan, buka palang & perintah HMI khusus ADMIN
+        if method == "POST" and path in ("/api/vehicles", "/api/vehicles/delete", "/api/gate/open", "/api/system/command") \
+                and str(user.get("role") or "").upper() != "ADMIN":
+            return send_json(handler, 403, {"error": "Akses ditolak: fitur ini hanya untuk akun ADMIN."})
         if method == "POST" and path == "/api/vehicles":
             body = _read_json(handler)
             row = db.save_vehicle(body, vehicle_id=body.get("id") or None)
@@ -140,6 +148,21 @@ def handle(handler, method: str, path: str, db):
             return send_json(handler, 200, {"ok": True})
         if method == "GET" and path == "/api/sync":
             return send_json(handler, 200, db.status())
+        if method == "GET" and path == "/api/system/status":
+            snap = db.system_status()
+            if snap is None:
+                return send_json(handler, 503, {"error": "Program gerbang (main.py) belum siap."})
+            return send_json(handler, 200, snap)
+        if method == "POST" and path == "/api/system/command":
+            body = _read_json(handler)
+            command = str(body.get("command") or "").strip().upper()
+            if command not in HMI_COMMANDS:
+                return send_json(handler, 400, {"error": f"Perintah tidak dikenal: {command or '-'}"})
+            if command == "OPEN_GATE":
+                db.open_gate(user["name"], body.get("reason", "") or "Buka palang via HMI", body.get("plate", ""))
+            else:
+                db.send_command(command, user["name"])
+            return send_json(handler, 200, {"ok": True, "command": command})
 
         return send_json(handler, 404, {"error": "Endpoint tidak ditemukan."})
 

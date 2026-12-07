@@ -9,9 +9,9 @@ OpenVINO biasanya lebih cepat di CPU Intel (mis. Celeron mini PC) dan membaca fi
 Ukuran input YOLO dibaca dari file .onnx, jadi model yang diekspor ulang di 416/320 langsung terpakai.
 File detektor dipilih lewat config.ALPR_DET_FILE (default plate_det.onnx; mis. plate_det_416.onnx).
 
-File model dibuat di notebook Colab alpr_model/new/alpr.ipynb (bagian "Ekspor model untuk Mini PC")
+File detektor dilatih di notebook alpr_model/new/train_yolo26n_roboflow.ipynb, diekspor ke ONNX,
 lalu disalin ke folder config.ALPR_MODEL_DIR:
-    plate_det.onnx       YOLOv8n (alpr.ipynb) atau YOLO26n (alpr_yolo26n.ipynb) hasil fine-tune, 1 kelas: plate
+    plate_det.onnx       YOLO26n hasil fine-tune, 1 kelas: plate
     plate_rec.onnx       PaddleOCR en_PP-OCRv5_mobile_rec           (hanya wajib untuk ALPR_OCR = "PADDLE")
     plate_rec_dict.txt   daftar karakter model OCR (satu per baris) (hanya wajib untuk ALPR_OCR = "PADDLE")
 
@@ -312,7 +312,7 @@ class LocalALPR:
     """Pengganti PlateRecognizerAPI yang berjalan offline di Mini PC."""
 
     def __init__(self, model_dir: str = None, det_conf: float = None):
-        model_dir = model_dir or getattr(config, 'ALPR_MODEL_DIR', 'alpr_model/weights')
+        model_dir = model_dir or getattr(config, 'ALPR_MODEL_DIR', 'alpr_model/weightsnew')
         if not os.path.isabs(model_dir):
             model_dir = os.path.join(smart_gate.PROJECT_ROOT, model_dir)
         det_path = os.path.join(model_dir, getattr(config, 'ALPR_DET_FILE', 'plate_det.onnx') or 'plate_det.onnx')

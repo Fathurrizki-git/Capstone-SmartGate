@@ -3,11 +3,9 @@ Klien Plate Recognizer API untuk ALPR.
 Mengirim gambar ke cloud API dan menerima hasil pembacaan plat.
 """
 
-import io
 import cv2
 import numpy as np
 import requests
-from datetime import datetime
 import config
 
 
@@ -169,33 +167,6 @@ class PlateRecognizerAPI:
             "success": False,
             "error": message,
         }
-
-    def check_usage(self) -> dict:
-        """
-        Cek sisa kuota API.
-
-        Returns:
-            {"calls": int, "max_calls": int, "remaining": int}
-        """
-        try:
-            response = requests.get(
-                "https://api.platerecognizer.com/v1/statistics/",
-                headers=self.headers,
-                timeout=self.timeout,
-            )
-            if response.status_code == 200:
-                data = response.json()
-                usage = data.get("usage", {})
-                total = data.get("total_calls", 0)
-                calls = usage.get("calls", 0)
-                return {
-                    "calls": calls,
-                    "max_calls": total,
-                    "remaining": total - calls,
-                }
-            return {"calls": -1, "max_calls": -1, "remaining": -1}
-        except Exception:
-            return {"calls": -1, "max_calls": -1, "remaining": -1}
 
 
 def draw_results(image: np.ndarray, results: list) -> np.ndarray:

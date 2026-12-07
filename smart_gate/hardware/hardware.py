@@ -104,11 +104,14 @@ class HardwareManager:
     def __init__(self):
         self.esp = ESP32Link()
         self.lcd = LCDController(self.esp)
-        self.esp.on_ready = self.lcd.redraw
+        self.esp.on_ready = self._on_esp_ready
         self.rfid_queue = queue.Queue()
         self._rfid_buffer = ""
         self._rfid_last_key = 0.0
         self._gate_open = False
+        self.servo_angle = None  # Sudut terakhir yang diperintahkan (None = belum pernah, dibaca HMI)
+        self._buzzer_on = False        # Buzzer menyala terus (BUZZ:ON) saat ini
+        self.buzzer_latched = False    # Latch dari HMI: buzzer menyala terus sampai dimatikan lagi dari HMI
 
         if self.esp.connected:
             print("[OK] ESP32 siap mengendalikan Sensor IR, Push Button, Servo, Buzzer, dan LCD.")
@@ -123,13 +126,30 @@ class HardwareManager:
         """True jika ESP32 terhubung (mode perangkat keras nyata)."""
         return self.esp.connected
 
+    def _on_esp_ready(self):
+        """ESP32 reset / tersambung ulang: tulis ulang LCD & pulihkan buzzer yang sedang menyala terus."""
+        self.lcd.redraw()
+        if self._buzzer_on:
+            self.esp.send("BUZZ:ON")
+
+    @property
+    def buzzer_on_now(self) -> bool:
+        """True jika buzzer sedang menyala terus (palang terbuka atau latch HMI), dibaca halaman HMI."""
+        return self._buzzer_on
+
+    @property
+    def gate_open(self) -> bool:
+        """True jika palang sedang dibuka (dibaca halaman HMI)."""
+        return self._gate_open
+
     def set_servo_angle(self, angle: float):
         """Atur sudut servo palang gerbang."""
+        self.servo_angle = int(angle)
         if self.esp.connected and self.esp.send(f"SERVO:{int(angle)}"):
             time.sleep(0.35)  # Beri waktu servo mencapai posisi
         else:
-            state = "TERBUKA (90°)" if angle >= 45 else "TERTUTUP (0°)"
-            print(f"  [SERVO] Palang diputar ke sudut {angle}° -> Posisi: {state}")
+            state = "TERBUKA" if int(angle) == int(config.SERVO_OPEN_ANGLE) else "TERTUTUP"
+            print(f"  [SIMULASI] Servo palang digerakkan -> Posisi: PALANG {state}")
 
     def open_gate(self):
         """Buka palang gerbang (buzzer menyala terus hingga palang menutup kembali)."""
@@ -139,31 +159,51 @@ class HardwareManager:
         print("  [GERBANG] Palang TERBUKA.")
 
     def close_gate(self):
-        """Tutup palang gerbang (matikan buzzer setelah palang tiba di posisi 0°)."""
+        """Tutup palang gerbang (matikan buzzer setelah palang tiba di posisi tertutup)."""
         was_open = self._gate_open
         self._gate_open = False
         self.set_servo_angle(config.SERVO_CLOSE_ANGLE)
         if was_open:
-            time.sleep(0.15)  # Tunggu servo selesai settle 0° (total 0.5s = SERVO_SETTLE_MS)
+            time.sleep(0.15)  # Tunggu servo selesai settle di posisi tertutup (total 0.5s = SERVO_SETTLE_MS)
             self.buzzer_off()
         print("  [GERBANG] Palang TERTUTUP.")
 
     def buzzer_on(self):
-        """Nyalakan buzzer terus-menerus (selama palang terbuka)."""
+        """Nyalakan buzzer terus-menerus (selama palang terbuka / latch HMI)."""
+        self._buzzer_on = True
         if self.esp.connected and self.esp.send("BUZZ:ON"):
             print("  [BUZZER] -> ESP32 (BUZZ:ON)")
         else:
             print("  [BUZZER] (SIMULASI - ESP32 offline) ON")
 
-    def buzzer_off(self):
-        """Matikan buzzer."""
+    def buzzer_off(self, force: bool = False):
+        """Matikan buzzer. Selama latch HMI aktif, buzzer tetap menyala kecuali force=True."""
+        if self.buzzer_latched and not force:
+            return
+        self._buzzer_on = False
         if self.esp.connected and self.esp.send("BUZZ:OFF"):
             print("  [BUZZER] -> ESP32 (BUZZ:OFF)")
         else:
             print("  [BUZZER] (SIMULASI - ESP32 offline) OFF")
 
+    def buzzer_latch(self, on: bool):
+        """
+        Latch buzzer dari HMI: on=True -> buzzer menyala terus sampai dimatikan lagi dari HMI
+        (tidak ikut mati saat palang menutup). on=False -> lepas latch; buzzer mati kecuali
+        palang sedang terbuka (buzzer palang terbuka tetap berjalan seperti biasa).
+        """
+        self.buzzer_latched = bool(on)
+        if on:
+            self.buzzer_on()
+        elif self._gate_open:
+            self.buzzer_on()
+        else:
+            self.buzzer_off(force=True)
+
     def buzzer_beep(self, duration=0.15, count=1):
         """Bunyikan buzzer (konfirmasi akses diterima). Pola bunyi dijalankan non-blocking di ESP32."""
+        if self.buzzer_latched:
+            return  # Buzzer sudah menyala terus (latch HMI); pola BEEP akan mematikannya di ESP32
         cmd = f"BEEP:{int(duration * 1000)}:{count}"
         if self.esp.connected and self.esp.send(cmd):
             print(f"  [BUZZER] -> ESP32 ({cmd})")
@@ -172,6 +212,8 @@ class HardwareManager:
 
     def buzzer_alert(self, duration=2.5):
         """Bunyikan alarm buzzer panjang (akses ditolak / tidak terdaftar)."""
+        if self.buzzer_latched:
+            return  # Buzzer sudah menyala terus (latch HMI)
         ms = int(duration * 1000)
         cmd = f"ALERT:{ms}"
         if self.esp.connected and self.esp.send(cmd):
@@ -271,7 +313,7 @@ class HardwareManager:
         """Lepaskan koneksi ESP32 saat aplikasi ditutup."""
         print("[INFO] Membersihkan resource perangkat keras...")
         try:
-            self.buzzer_off()
+            self.buzzer_off(force=True)
             self.lcd.clear()
             self.esp.close()
         except Exception:

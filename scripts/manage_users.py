@@ -10,7 +10,7 @@ Penggunaan:
     python scripts/manage_users.py --add
 
     # Menambah user via argumen:
-    python scripts/manage_users.py --add --name "Ahmad" --email "ahmad@untirta.ac.id" --password "rahasia123" --role "Petugas Gerbang"
+    python scripts/manage_users.py --add --name "Ahmad" --email "ahmad@untirta.ac.id" --password "rahasia123" --role USER
 
     # Menghapus user berdasarkan email:
     python scripts/manage_users.py --delete ahmad@untirta.ac.id
@@ -25,6 +25,8 @@ import requests
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config
+
+VALID_ROLES = ("ADMIN", "USER")
 
 
 def get_headers():
@@ -76,9 +78,13 @@ def add_user(name=None, email=None, password=None, role=None):
     if not password:
         password = input("Password: ").strip()
     if not role:
-        print("Pilihan Role: [1] Admin  [2] Petugas Gerbang  [3] Operator")
-        pilihan = input("Pilih Role (1/2/3, default 2): ").strip()
-        role = "Admin" if pilihan == "1" else "Operator" if pilihan == "3" else "Petugas Gerbang"
+        print("Pilihan Role: [1] ADMIN (semua halaman)  [2] USER (Dashboard, Trendline, Vehicle Log, HMI)")
+        pilihan = input("Pilih Role (1/2, default 2): ").strip()
+        role = "ADMIN" if pilihan == "1" else "USER"
+    role = str(role).strip().upper()
+    if role not in VALID_ROLES:
+        print(f"[ERROR] Role harus salah satu dari: {', '.join(VALID_ROLES)}")
+        return
 
     if not name or not email or not password:
         print("[ERROR] Nama, email, dan password wajib diisi!")
@@ -131,7 +137,7 @@ if __name__ == '__main__':
     parser.add_argument('--name', type=str, help="Nama lengkap user")
     parser.add_argument('--email', type=str, help="Email user")
     parser.add_argument('--password', type=str, help="Password user")
-    parser.add_argument('--role', type=str, help="Role user (Admin / Petugas Gerbang / Operator)")
+    parser.add_argument('--role', type=str, help="Role user: ADMIN atau USER")
 
     args = parser.parse_args()
 

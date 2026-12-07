@@ -20,7 +20,7 @@ import sys
 
 # ── Mesin ALPR ──────────────────────────────────
 # "LOCAL" = YOLOv8n + PaddleOCR (ONNX) di Mini PC, tetap jalan offline.
-#           File model dari notebook alpr_model/new/alpr.ipynb disalin ke ALPR_MODEL_DIR.
+#           File model dari notebook alpr_model/new/train_yolo26n_roboflow.ipynb disalin ke ALPR_MODEL_DIR.
 #           Jika model / onnxruntime belum ada, otomatis memakai Plate Recognizer (CLOUD).
 # "CLOUD" = Plate Recognizer API (butuh internet, kuota 2.500/bulan).
 ALPR_ENGINE = "LOCAL"
@@ -69,14 +69,15 @@ ESP32_HEARTBEAT_TIMEOUT = 2.0  # ESP32 dianggap terputus jika tidak ada data sel
 RFID_MIN_LENGTH = 4          # Panjang minimal UID agar ketikan dianggap kartu RFID
 RFID_DEVICE_KEYWORDS = ["rfid", "reader", "card", "hid"]  # Kata kunci nama perangkat (Linux / evdev)
 
-# ── LCD I2C 16x2 (Terpasang di ESP32) ────────────
-LCD_COLS = 16
-LCD_ROWS = 2
+# ── LCD I2C 20x4 (Terpasang di ESP32) ────────────
+# Harus sama dengan LCD_COLS / LCD_ROWS di firmware/smart_gate_esp32/smart_gate_esp32.ino
+LCD_COLS = 20
+LCD_ROWS = 4
 
 # ── Parameter Palang Gerbang Keluar & Timing ─────
 GATE_DIRECTION = "OUT"       # Default arah log kendaraan: OUT (Keluar)
-SERVO_OPEN_ANGLE = 90        # Sudut palang terbuka (derajat)
-SERVO_CLOSE_ANGLE = 0        # Sudut palang tertutup (derajat)
+SERVO_OPEN_ANGLE = 0         # Sudut servo saat palang terbuka (derajat, hanya di kode)
+SERVO_CLOSE_ANGLE = 90       # Sudut servo saat palang tertutup (derajat, hanya di kode)
 RFID_WAIT_TIMEOUT = 12.0     # Batas waktu tunggu tap RFID setelah plat terbaca (detik)
 GATE_CLOSE_DELAY = 2.0       # Timer jeda setelah Sensor IR 2 bebas sebelum palang menutup (detik)
 GATE_MAX_WAIT = 25.0         # Batas waktu maksimal tunggu kendaraan melintas sebelum fail-safe (detik)
@@ -95,6 +96,12 @@ UNREG_SESSION_TIMEOUT = 30.0 # Hitungan direset jika tidak ada pindaian selama i
 LOCAL_DB_URL = "postgresql://smart_gate:smartgate123@localhost:5432/smart_gate"
 SYNC_INTERVAL = 10           # Interval sinkronisasi database lokal <-> Supabase (detik)
 GATE_COMMAND_MAX_AGE = 60    # Perintah buka gerbang dari Netlify yang lebih tua dari ini diabaikan (detik)
+
+# ── Halaman HMI (status gerbang real-time) ─────────
+# Lokal: GET /api/system/status. Netlify: dikirim ke tabel Supabase system_status (supabase/migration_sync.sql bag. 6)
+GATE_ID = "EXIT-1"           # ID baris system_status (nanti gerbang masuk memakai ID lain)
+STATUS_PUSH_INTERVAL = 1.0   # Cek perubahan status & kirim ke Supabase bila berubah (detik)
+STATUS_HEARTBEAT = 5.0       # Kirim ulang walau tidak berubah, tanda Mini PC masih hidup (detik)
 
 # ── Database Cloud (Supabase) — Salinan untuk Netlify & Registrasi Mandiri ──
 # Dapatkan dari: Supabase Dashboard -> Project Settings -> API
