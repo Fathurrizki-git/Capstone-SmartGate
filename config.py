@@ -57,8 +57,10 @@ CAMERA_FPS = 30
 CAMERA_MJPG = True                          # Format MJPG wajib untuk 1080p @30fps (YUY2 hanya ~5 fps)
 # Fokus & anti-flicker (diterapkan setiap kamera dibuka; Linux via v4l2-ctl, Windows via OpenCV = fokus saja)
 CAMERA_AUTOFOCUS = True                     # True = autofocus kontinu; False = fokus manual terkunci di CAMERA_FOCUS
-CAMERA_FOCUS = 523                          # Fokus manual (NYK NEMESIS di Linux: 0-1023). Cari nilai tertajam dengan:
-                                            #   v4l2-ctl -d /dev/video0 -c focus_automatic_continuous=0 -c focus_absolute=<nilai>
+CAMERA_FOCUS = 523                          # Fokus manual (NYK NEMESIS di Linux: 0-1023). Cari nilai tertajam dengan DUA perintah
+                                            # terpisah (satu perintah gabungan ditolak "Permission denied"):
+                                            #   v4l2-ctl -d /dev/video0 -c focus_automatic_continuous=0
+                                            #   v4l2-ctl -d /dev/video0 -c focus_absolute=<nilai>
 CAMERA_POWER_LINE_HZ = 50                   # Anti-flicker lampu: 50 (listrik Indonesia), 60, 0 = mati, None = bawaan kamera
 PREVIEW_WIDTH = 960                         # Lebar jendela preview desktop (frame diperkecil agar muat di layar)
 MAX_IMAGE_SIZE = (1920, 1080)               # Batas maksimal dimensi citra sebelum dikirim ke API
