@@ -1643,11 +1643,15 @@ body.role-limited .hmi-hit{display:none}
 
   /* =========================================================
      SUMBER DATA
-     - Dibuka dari server Mini PC (lokal :5050): API lokal -> PostgreSQL Mini PC,
-       tetap berfungsi tanpa internet.
+     - Dibuka dari server Mini PC (lokal :5050, atau domain Cloudflare Tunnel di GATE_HOSTS
+       yang diteruskan nginx Mini PC ke :5050): API lokal -> PostgreSQL Mini PC,
+       tetap berfungsi tanpa internet (khusus akses lokal).
      - Dibuka dari Netlify: langsung ke Supabase Cloud.
      ========================================================= */
-  var USE_LOCAL_API = location.port === '5050';
+  // Domain yang disajikan nginx Mini PC (proxy /api, /video_feed, /capture, /status ke :5050).
+  var GATE_HOSTS = ['gateftuntirta.biz.id'];
+  var SERVED_BY_GATE = location.port === '5050' || GATE_HOSTS.indexOf(location.hostname) !== -1;
+  var USE_LOCAL_API = SERVED_BY_GATE;
 
   async function localApi(path, body) {
     var u = currentUser();
@@ -3165,8 +3169,8 @@ body.role-limited .hmi-hit{display:none}
   var streamActive = false, streamNextTimer = null, streamCheckTimer = null, currentStreamBase = null;
 
   function getCamStreamURL() {
-    // Dashboard dibuka langsung dari server Python Mini PC (:5050): selalu pakai server yang sama.
-    if (location.port === '5050') {
+    // Dashboard dibuka dari server Mini PC (:5050 atau domain tunnel via nginx): selalu pakai server yang sama.
+    if (SERVED_BY_GATE) {
       return location.origin + '/video_feed';
     }
     // Halaman HTTPS (Netlify) tidak bisa memutar stream HTTP lokal (diblokir browser / mixed content).
