@@ -22,13 +22,19 @@ Saat internet terputus, semua data tetap tersimpan di lokal dan dikirim setelah 
 
 import time
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import requests
 import config
 from smart_gate.database.local_db import LocalDBError, LOG_FIELDS, VEHICLE_FIELDS, _parse_ts
 from smart_gate.system_status import HMI_COMMANDS
 
 USERS_PULL_INTERVAL = 60
+WIB = timezone(timedelta(hours=7))
+
+
+def _fmt_wib(dt: datetime) -> str:
+    """Format datetime ke ISO 8601 zona Jakarta (+07:00) tepat detik (tanpa mikrodetik)."""
+    return dt.astimezone(WIB).replace(microsecond=0).isoformat()
 
 
 class SyncWorker:
@@ -163,7 +169,7 @@ class SyncWorker:
         for r in rows:
             item = {k: r[k] for k in LOG_FIELDS}
             item["confidence"] = float(item["confidence"])
-            item["created_at"] = r["created_at"].isoformat()  # Waktu kejadian asli, bukan waktu terkirim
+            item["created_at"] = _fmt_wib(r["created_at"])  # Waktu kejadian asli (WIB, tepat detik)
             if self.has_log_uuid:
                 item["client_uuid"] = str(r["client_uuid"])
             payload.append(item)
@@ -237,7 +243,7 @@ class SyncWorker:
             for r in rows:
                 item = {k: r[k] for k in fields}
                 item["log_uuid"] = str(r["log_uuid"])
-                item["created_at"] = r["created_at"].isoformat()
+                item["created_at"] = _fmt_wib(r["created_at"])
                 item["confidence"] = float(r["confidence"]) if r["confidence"] is not None else None
                 payload.append(item)
             res = self._req('POST', 'security_alerts?on_conflict=log_uuid', json=payload,
@@ -292,7 +298,7 @@ class SyncWorker:
 
         # Filter status=eq.PENDING mencegah satu perintah dieksekusi dua kali
         res = self._req('PATCH', f"gate_commands?id=eq.{cmd['id']}&status=eq.PENDING",
-                        json={"status": status, "executed_at": datetime.now(timezone.utc).isoformat()},
+                        json={"status": status, "executed_at": _fmt_wib(datetime.now(WIB))},
                         headers={"Prefer": "return=representation"}, timeout=4)
         if res.status_code != 200 or not res.json():
             return
@@ -370,7 +376,7 @@ class SyncWorker:
         return {
             "cloud_enabled": self.enabled,
             "online": self.online,
-            "last_sync": self.last_sync.isoformat() if self.last_sync else None,
+            "last_sync": _fmt_wib(self.last_sync) if self.last_sync else None,
             "pending_logs": pending,
             "supabase_migration_ok": bool(self.has_log_uuid and self.has_vehicle_updated_at),
             "last_error": self.last_error,

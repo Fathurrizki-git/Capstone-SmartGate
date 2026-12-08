@@ -124,6 +124,7 @@ class LocalDB:
 
         conninfo = conninfo or getattr(config, 'LOCAL_DB_URL', '')
         # Pool tetap mencoba menyambung di background bila PostgreSQL belum menyala
+        # Zona waktu sesi diset Asia/Jakarta (+07) agar seragam dengan Supabase
         self.pool = ConnectionPool(
             conninfo,
             min_size=1,
@@ -131,7 +132,7 @@ class LocalDB:
             timeout=3,
             open=True,
             check=ConnectionPool.check_connection,
-            kwargs={"row_factory": dict_row, "autocommit": True},
+            kwargs={"row_factory": dict_row, "autocommit": True, "options": "-c TimeZone=Asia/Jakarta"},
         )
         try:
             self._ensure_schema()

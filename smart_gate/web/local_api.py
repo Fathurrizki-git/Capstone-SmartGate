@@ -22,10 +22,12 @@ Endpoint (semua kecuali /api/login wajib header  Authorization: Bearer <token>):
 
 import json
 from decimal import Decimal
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse, parse_qs
 from smart_gate.database.local_db import LocalDBError
 from smart_gate.system_status import HMI_COMMANDS
+
+WIB = timezone(timedelta(hours=7))
 
 try:
     from psycopg import IntegrityError
@@ -40,7 +42,8 @@ LOG_KEYS = ("id", "created_at", "plate", "name", "category", "nim_nip", "status"
 
 def _json_default(obj):
     if isinstance(obj, datetime):
-        return obj.isoformat()
+        dt = obj.astimezone(WIB) if obj.tzinfo is not None else obj
+        return dt.replace(microsecond=0).isoformat()
     if isinstance(obj, Decimal):
         return float(obj)
     return str(obj)

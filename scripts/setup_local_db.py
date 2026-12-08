@@ -61,6 +61,11 @@ def create_role_and_database(admin_user: str, admin_password: str):
                 sql.Identifier(db_name), sql.Identifier(app_user)))
             print(f"[OK] Database '{db_name}' dibuat.")
 
+        # Samakan zona waktu default database & role lokal dengan Supabase (Asia/Jakarta / WIB)
+        admin.execute(sql.SQL("ALTER DATABASE {} SET timezone TO 'Asia/Jakarta'").format(sql.Identifier(db_name)))
+        admin.execute(sql.SQL("ALTER ROLE {} SET timezone TO 'Asia/Jakarta'").format(sql.Identifier(app_user)))
+        print(f"[OK] Zona waktu database '{db_name}' & role '{app_user}' diset ke Asia/Jakarta (WIB).")
+
 
 def main():
     parser = argparse.ArgumentParser(description="Setup database lokal PostgreSQL Smart Parking Gate")
