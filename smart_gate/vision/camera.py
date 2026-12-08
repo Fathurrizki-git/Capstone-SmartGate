@@ -18,6 +18,7 @@ import os
 import sys
 import time
 import threading
+import subprocess
 
 # Harus diset SEBELUM cv2 di-import: tanpa ini backend MSMF butuh ~30 detik untuk membuka webcam
 os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
@@ -45,6 +46,76 @@ def get_backend() -> int:
     if sys.platform.startswith('linux'):
         return cv2.CAP_V4L2
     return cv2.CAP_ANY
+
+
+def _v4l2_ctl(*args, timeout=3.0):
+    """Jalankan v4l2-ctl. Return stdout, atau None jika v4l2-ctl tidak ada / gagal."""
+    try:
+        res = subprocess.run(["v4l2-ctl", *args], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return res.stdout if res.returncode == 0 else None
+
+
+def _apply_controls_linux(idx: int):
+    """Fokus & anti-flicker lewat v4l2-ctl (nama kontrol dibaca dari kamera, beda versi kernel beda nama)."""
+    dev = f"/dev/video{idx}"
+    listing = _v4l2_ctl("-d", dev, "--list-ctrls")
+    if listing is None:
+        return None
+    names = {line.split()[0] for line in listing.splitlines() if line.strip() and " 0x" in line}
+    auto_name = next((n for n in ("focus_automatic_continuous", "focus_auto") if n in names), None)
+
+    sets, info = [], []
+    autofocus = bool(getattr(config, 'CAMERA_AUTOFOCUS', True))
+    if auto_name:
+        sets.append(f"{auto_name}={1 if autofocus else 0}")
+        info.append("autofocus ON" if autofocus else "autofocus OFF")
+    focus = getattr(config, 'CAMERA_FOCUS', None)
+    if not autofocus and focus is not None and "focus_absolute" in names:
+        sets.append(f"focus_absolute={int(focus)}")   # Setelah autofocus mati, kalau tidak nilainya diabaikan
+        info.append(f"fokus manual {int(focus)}")
+    hz = getattr(config, 'CAMERA_POWER_LINE_HZ', None)
+    if hz is not None and "power_line_frequency" in names:
+        menu = {0: 0, 50: 1, 60: 2}.get(int(hz))
+        if menu is not None:
+            sets.append(f"power_line_frequency={menu}")
+            info.append(f"anti-flicker {int(hz)} Hz" if hz else "anti-flicker mati")
+
+    # Satu kontrol per panggilan: urutan dijaga dan satu kontrol yang ditolak tidak membatalkan yang lain
+    failed = [s for s in sets if _v4l2_ctl("-d", dev, "-c", s) is None]
+    if failed:
+        print(f"[WARN] Pengaturan kamera ditolak driver: {', '.join(failed)}")
+    return [i for s, i in zip(sets, info) if s not in failed]
+
+
+def _apply_controls_opencv(cap):
+    """Windows / tanpa v4l2-ctl: fokus lewat OpenCV (anti-flicker tidak tersedia di OpenCV)."""
+    info = []
+    autofocus = bool(getattr(config, 'CAMERA_AUTOFOCUS', True))
+    if cap.set(cv2.CAP_PROP_AUTOFOCUS, 1 if autofocus else 0):
+        info.append("autofocus ON" if autofocus else "autofocus OFF")
+    focus = getattr(config, 'CAMERA_FOCUS', None)
+    if not autofocus and focus is not None and cap.set(cv2.CAP_PROP_FOCUS, float(focus)):
+        info.append(f"fokus manual {int(focus)}")
+    return info
+
+
+def apply_camera_controls(cap, idx: int, backend: int):
+    """Terapkan CAMERA_AUTOFOCUS / CAMERA_FOCUS / CAMERA_POWER_LINE_HZ ke kamera yang baru dibuka."""
+    info = None
+    if backend == cv2.CAP_V4L2:
+        info = _apply_controls_linux(idx)
+        if info is None:
+            print("[INFO] v4l2-ctl tidak ditemukan (sudo apt install v4l-utils): fokus diatur lewat OpenCV, "
+                  "anti-flicker tidak diubah.")
+    if info is None:
+        try:
+            info = _apply_controls_opencv(cap)
+        except cv2.error:
+            info = []
+    if info:
+        print(f"[OK] Pengaturan kamera: {', '.join(info)}.")
 
 
 def list_cameras(backend=None):
@@ -243,6 +314,7 @@ class CameraStream:
                   f"memakai resolusi maksimal kamera {self.resolution[0]}x{self.resolution[1]}.")
         if float(test_frame.mean()) < 3.0:
             print("[WARN] Gambar webcam sangat gelap! Pastikan tutup lensa (privacy cover) NYK NEMESIS sudah dibuka.")
+        apply_camera_controls(cap, idx, backend)
         return True
 
     def _capture_loop(self):

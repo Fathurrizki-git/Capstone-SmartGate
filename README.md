@@ -4,6 +4,8 @@ Sistem pemantauan dan pengendalian **Gerbang Keluar Parkir Pintar (*Exit Gate On
 
 Sistem ini menggabungkan **Mini PC** sebagai pusat pemrosesan (*vision* AI, logika keputusan gerbang, server *web dashboard* & *live stream*, serta database lokal) dan mikrokontroler **ESP32** sebagai pengendali I/O perangkat keras gerbang (sensor *infrared* ganda, *push button*, *relay buzzer strobo*, motor servo palang, dan layar LCD I2C) melalui komunikasi **USB Serial 115200 baud**. Seluruh perangkat dirancang agar sanggup beroperasi secara mandiri menggunakan catu daya tenaga surya (**PLTS + Baterai 12V**) serta memiliki arsitektur **100% Offline-First** yang tetap berfungsi penuh meskipun koneksi internet terputus.
 
+Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd `smartgate`**, dan dashboard dapat diakses dari internet melalui **Cloudflare Tunnel → nginx → `main.py`**. **PostgreSQL lokal** adalah sumber data utama, sedangkan **Supabase** hanya berperan sebagai salinan cloud dan tempat penyimpanan pendaftaran portal `/register`.
+
 ---
 
 ## 📑 Daftar Isi
@@ -20,8 +22,9 @@ Sistem ini menggabungkan **Mini PC** sebagai pusat pemrosesan (*vision* AI, logi
 10. [Referensi Parameter Konfigurasi (`config.py`)](#-referensi-parameter-konfigurasi-configpy)
 11. [Panduan Instalasi & Menjalankan Sistem](#-panduan-instalasi--menjalankan-sistem)
 12. [Utilitas Administrasi & Pengujian](#-utilitas-administrasi--pengujian)
-13. [Pemecahan Masalah (Troubleshooting)](#-pemecahan-masalah-troubleshooting)
-14. [Pengembang](#-pengembang)
+13. [Cek Kondisi Sistem (Mini PC Ubuntu)](#-cek-kondisi-sistem-mini-pc-ubuntu)
+14. [Pemecahan Masalah (Troubleshooting)](#-pemecahan-masalah-troubleshooting)
+15. [Pengembang](#-pengembang)
 
 ---
 
@@ -35,10 +38,10 @@ Sistem ini menggabungkan **Mini PC** sebagai pusat pemrosesan (*vision* AI, logi
   Jika plat terbaca belum terdaftar, sistem tidak langsung membunyikan alarm. Selama kendaraan masih berada di depan Sensor IR 1, sistem melakukan pemindaian ulang otomatis hingga plat yang sama terbaca **3 kali** (atau mencapai batas maksimal **5 pindaian** dengan suara terbanyak). Setelah dipastikan tidak terdaftar, barulah akses ditolak dan Sensor IR 1 dikunci sementara hingga kendaraan meninggalkan sensor agar tidak memicu alarm berulang.
 - **Sistem Keselamatan Palang Ganda (*Dual IR Sensor + Re-Trigger Protection*):**
   Sensor IR 1 (sebelum palang) mendeteksi kedatangan kendaraan sehingga kamera tidak memproses OCR terus-menerus saat area kosong. Setelah palang terbuka, Sensor IR 2 (setelah palang) memantau kendaraan melintas, menunggu seluruh bodi kendaraan bebas dari sensor, lalu menjalankan *Safety Countdown Timer* (`2.0 detik`). Jika Sensor IR 2 kembali terhalang selama hitung mundur, timer langsung **direset penuh** sehingga palang tidak pernah menimpa kendaraan.
-- **Arsitektur Database *Local-First* + Sinkronisasi Cloud Dua Arah:**
-  Menggunakan **PostgreSQL lokal** di Mini PC sebagai sumber data utama (verifikasi instan & tahan gangguan internet) dengan *background worker* (`SyncWorker`) yang menyinkronkan log kendaraan, data registrasi kendaraan dua arah, dokumentasi peringatan keamanan (`security_alerts`), akun petugas (di-hash ulang dengan `PBKDF2-SHA256` 200.000 iterasi di lokal), dengan **Supabase Cloud**.
-- **Web Dashboard SPA & Live Kamera MJPEG *Zero-Delay*:**
-  Aplikasi web (`web_dashboard/index.html`) selalu disajikan oleh Mini PC: di jaringan lokal (`http://<IP-Mini-PC>:5050`) maupun dari internet lewat **Cloudflare Tunnel** (domain → nginx Mini PC → `:5050`). Seluruh data dan aksi buka palang berjalan ke API lokal Mini PC, disertai **Live Stream Kamera MJPEG** berlatensi rendah dan panel **Hasil Snapshot Sistem** beranotasi kotak plat.
+- **Arsitektur Database *Local-First* + Salinan Cloud Supabase:**
+  **PostgreSQL lokal** di Mini PC adalah sumber data utama (verifikasi instan & tahan gangguan internet). *Background worker* `SyncWorker` mengirim salinan log kendaraan, perubahan kendaraan, dan dokumentasi peringatan keamanan (`security_alerts`) ke **Supabase** saat online, serta menarik pendaftaran baru dari portal `/register` dan akun petugas (di-hash ulang dengan `PBKDF2-SHA256` 200.000 iterasi di lokal). Dashboard petugas tidak pernah membaca Supabase langsung.
+- **Web Dashboard SPA, HMI Real-Time & Live Kamera MJPEG *Zero-Delay*:**
+  Aplikasi web (`web_dashboard/index.html`) selalu disajikan oleh Mini PC: di jaringan lokal (`http://<IP-Mini-PC>:5050`) maupun dari internet lewat **Cloudflare Tunnel** (domain → nginx Mini PC → `:5050`). Seluruh data, perintah HMI, dan aksi buka palang berjalan ke API lokal Mini PC (same-origin), disertai **Live Stream Kamera MJPEG** berlatensi rendah, halaman **HMI** (status sensor, palang, LCD, RFID tiap 0,5 detik), dan panel **Hasil Snapshot Sistem** beranotasi kotak plat.
 - **Ketahanan Perangkat Keras (*Hardware Fault-Tolerance & Simulation Mode*):**
   Mendukung deteksi webcam berdasarkan nama perangkat (melewati kamera virtual OBS/Cast), deteksi kabel putus/tombol nyangkut pada *push button* NC (`ERR:BTN_FAULT`), pemulihan bus I2C LCD otomatis, *auto-reconnect* USB Serial ESP32 & kamera USB bila kabel sempat terlepas, serta **Mode Simulasi penuh** saat dijalankan di laptop tanpa perangkat keras fisik.
 
@@ -56,25 +59,62 @@ Sistem ini menggabungkan **Mini PC** sebagai pusat pemrosesan (*vision* AI, logi
                       │ main.py (SmartParkingExitGate)                   ▼                                                   │
                       │  ├─ Orkestrasi Dual-Auth & Auto-Bind       VideoStreamServer (:5050) + local_api.py (/api/*)         │
                       │  ├─ Multi-Scan Konfirmasi Unregistered       ├─ Live MJPEG (/video_feed) & Snapshot (/capture)       │
-                      │  └─ Logika Safety Gate IR 2 + Timer          └─ Serve SPA web_dashboard/ (LAN / WiFi Pos Satpam)     │
+                      │  └─ Logika Safety Gate IR 2 + Timer          └─ Serve SPA web_dashboard/ + /register                 │
                       │                                                                                                      │
-                      │ GateDatabase ──► LocalDB (PostgreSQL Lokal :5432) ◄──► SyncWorker (Thread Sync + Poll Command 1s)    │
+                      │ GateDatabase ──► LocalDB (PostgreSQL Lokal :5432) ◄──► SyncWorker (Thread Sync tiap 10 dtk)          │
                       └──────────────────────────────┬──────────────────────────────────────────────────┬────────────────────┘
                                                      │ Kabel USB Data (Serial 115200 baud)              │ HTTPS REST (Saat Online)
                       ┌──────────────────────────────▼───────────────────────────────┐                  ▼
                       │ ESP32 DevKit V1 (firmware/smart_gate_esp32.ino)              │    ┌──────────────────────────────┐
-                      │  • Debounce IR & Push Button NC + Deteksi Kabel Putus        │    │ SUPABASE CLOUD (PostgreSQL)  │
+                      │  • Debounce IR & Push Button NC + Deteksi Kabel Putus        │    │ SUPABASE (SALINAN CLOUD)     │
                       │  • Kontrol Servo PWM 50Hz (Auto-Detach saat Idle)            │    │  • Backup Log & Security     │
-                      │  • Pola Relay Buzzer Non-Blocking (BUZZ / BEEP / ALERT)      │    │  • Sync Kendaraan & Users    │
+                      │  • Pola Relay Buzzer Non-Blocking (BUZZ / BEEP / ALERT)      │    │  • Kendaraan & Akun Users    │
                       │  • Driver LCD I2C (Auto-Scan Alamat, Diff-Update, Watchdog)  │    │  • Data Portal /register     │
-                      └──┬──────────┬───────────┬───────────┬────────────┬───────────┘    └──────────────┬───────────────┘
-                         │          │           │           │            │                               │
-                       IR 1       IR 2     Push Button    Servo    Relay Buzzer    LCD I2C         ┌─────▼──────────────────────┐
-                     (GPIO32)   (GPIO33)   NC (GPIO27)  (GPIO13)    (GPIO26)    (SDA21/SCL22)      │ BROWSER PUBLIK             │
-                                                                                                   │  • Portal Civitas /register│
-                                                                                                   │  • (Supabase REST)         │
-                                                                                                   └────────────────────────────┘
+                      └──┬──────────┬───────────┬───────────┬────────────┬───────────┘    └──────────────────────────────┘
+                         │          │           │           │            │
+                       IR 1       IR 2     Push Button    Servo    Relay Buzzer    LCD I2C
+                     (GPIO32)   (GPIO33)   NC (GPIO27)  (GPIO13)    (GPIO26)    (SDA21/SCL22)
 ```
+
+### Jalur Akses & Aliran Data
+
+```mermaid
+flowchart LR
+    LAN["💻 Petugas di LAN / WiFi Pos"]
+    NET["🌐 Petugas dari Internet"]
+    CIV["📱 Civitas (/register)"]
+    EDGE["Cloudflare<br/>(domain HTTPS)"]
+
+    subgraph MINIPC["Mini PC Ubuntu — /opt/smartgate"]
+        CFD["cloudflared<br/>(service)"]
+        NGX["nginx :80 (service)<br/>statis: web_dashboard/<br/>proxy: /api, /video_feed, /capture, /status"]
+        APP["main.py :5050<br/>(service smartgate)"]
+        PG[("PostgreSQL lokal :5432<br/>SUMBER DATA UTAMA")]
+        SYNC["SyncWorker<br/>(thread di main.py, tiap 10 dtk)"]
+    end
+
+    ESP["ESP32<br/>IR 1/2, tombol, servo, buzzer, LCD"]
+    SB[("Supabase<br/>SALINAN CLOUD")]
+
+    LAN -->|"http://IP-Mini-PC:5050"| APP
+    NET --> EDGE
+    CIV --> EDGE
+    EDGE -->|Tunnel| CFD --> NGX -->|"/api, stream"| APP
+    APP <--> PG
+    APP <-->|"USB Serial 115200"| ESP
+    PG --- SYNC
+    SYNC -->|"log, perubahan kendaraan, security_alerts"| SB
+    SB -->|"pendaftaran /register, akun users"| SYNC
+    CIV -.->|"simpan pendaftaran (REST, anon key)"| SB
+```
+
+| Komponen | Peran |
+|---|---|
+| **`main.py`** (service `smartgate`) | Logika gerbang, ALPR, verifikasi, server `:5050` (dashboard, API `/api/*`, live kamera). Otomatis jalan saat boot & restart 5 detik setelah crash |
+| **PostgreSQL lokal** | Sumber data utama: kendaraan, log, akun (hash PBKDF2), sesi login, security_alerts. Semua keputusan gerbang & dashboard membaca dari sini |
+| **nginx** | Menyajikan `web_dashboard/` di port 80 dan meneruskan `/api/`, `/video_feed`, `/capture`, `/snapshot`, `/status` ke `127.0.0.1:5050` |
+| **cloudflared** | Cloudflare Tunnel: domain HTTPS → nginx, tanpa membuka port router |
+| **Supabase** | Salinan cloud (backup log, kendaraan, security_alerts) + tempat portal `/register` menyimpan pendaftaran + sumber akun petugas. Tidak dipakai dashboard petugas. Jika offline / tidak dikonfigurasi, gerbang & dashboard tetap berjalan |
 
 ### Pembagian Tugas & Mekanisme *Fail-Safe*
 1. **Mini PC (`main.py`)** memegang **100% logika keputusan**: pemotretan plat, inferensi ALPR, pencocokan database, aktivasi *Auto-Bind*, penentuan akses diterima/ditolak, hingga perhitungan *safety timer* penutupan palang.
@@ -93,9 +133,11 @@ Sistem ini menggabungkan **Mini PC** sebagai pusat pemrosesan (*vision* AI, logi
 | **Verifikasi Ganda (Plat + RFID) & Auto-Bind** | PostgreSQL Lokal (`registered_vehicles`) | ✅ **Tetap Berjalan Instan** (termasuk *Auto-Bind* kartu baru) |
 | **Pencatatan Log Kendaraan & Security Alert** | PostgreSQL Lokal → Antrean `SyncWorker` | ✅ **Tersimpan Aman di Lokal**, otomatis dikirim ke Supabase saat online dengan `created_at` asli |
 | **Login, Monitoring & CRUD di Dashboard** | `http://<IP-Mini-PC>:5050` / domain Cloudflare Tunnel (`/api/*`) | ✅ **Tetap Berfungsi Penuh** dari jaringan lokal (akun di-cache lokal dengan hash PBKDF2); akses lewat domain butuh internet di Mini PC |
-| **Live Stream Kamera & Hasil Snapshot** | `http://<IP-Mini-PC>:5050` (`/video_feed`, `/capture`) | ✅ **Tetap Berjalan Real-Time** via WiFi/LAN lokal |
-| **Buka Palang Manual (Push Button / Dashboard Lokal)** | GPIO27 ESP32 / `POST /api/gate/open` | ✅ **Langsung Terbuka Seketika** |
-| **Registrasi Mandiri Civitas (`/register`)** | Browser Publik → Supabase REST | ⚠️ Membutuhkan internet pada perangkat pendaftar; ditarik ke Mini PC saat online |
+| **Live Stream Kamera & Hasil Snapshot** | `/video_feed`, `/capture` (lokal `:5050` / domain via nginx) | ✅ **Tetap Berjalan Real-Time** via WiFi/LAN lokal |
+| **HMI & Perintah Gerbang (Buzzer, Capture)** | `GET /api/system/status`, `POST /api/system/command` | ✅ **Tetap Berjalan** via WiFi/LAN lokal |
+| **Akses Dashboard dari Internet** | `https://<domain>` → Cloudflare Tunnel → nginx → `:5050` | ❌ Tidak tersedia saat internet Mini PC putus (gunakan alamat LAN) |
+| **Buka Palang Manual (Push Button / Dashboard)** | GPIO27 ESP32 / `POST /api/gate/open` | ✅ **Langsung Terbuka Seketika** |
+| **Registrasi Mandiri Civitas (`/register`)** | Halaman dari Mini PC, data disimpan ke Supabase REST | ⚠️ Butuh internet di perangkat pendaftar; ditarik ke Mini PC oleh `SyncWorker` saat online (atau seketika saat plat belum ditemukan) |
 
 ---
 
@@ -290,7 +332,7 @@ flowchart TD
 | **`MATCH`** | Plat terdaftar dan `rfid_uid` di database sama persis dengan kartu yang di-tap | `TERDAFTAR` | LCD sapa pemilik, palang dibuka, buzzer aktif selama melintas, log `ALPR+RFID` tercatat |
 | **`AUTO_BOUND`** | Plat terdaftar mandiri (`rfid_uid` masih kosong/`NULL`) dan kartu yang di-tap belum terikat ke kendaraan lain | `TERDAFTAR` | Kartu langsung diikat permanen ke plat di DB lokal + disinkron ke Supabase, LCD tampilkan `*AKTIVASI KARTU OK!*`, palang dibuka |
 | **`RFID_MISMATCH`** | Plat terdaftar tetapi kartu milik kendaraan lain, atau sedang menunggu *Auto-Bind* namun kartu yang di-tap sudah terdaftar di plat lain | `TIDAK COCOK` | Palang **tetap tertutup**, alarm strobo `2.5 detik`, muncul peringatan merah (`danger`) di *Security Notification* |
-| **`UNREGISTERED`** | Plat nomor tidak ditemukan di database lokal maupun setelah penyegaran instan dari Supabase (terkonfirmasi multi-scan) | `TIDAK TERDAFTAR` | Palang **tetap tertutup**, alarm strobo `2.5 detik`, muncul di *Security Notification* lengkap dengan tombol *Quick-Register* |
+| **`UNREGISTERED`** | Plat nomor tidak ditemukan di database lokal maupun setelah penarikan instan pendaftaran terbaru dari Supabase (terkonfirmasi multi-scan) | `TIDAK TERDAFTAR` | Palang **tetap tertutup**, alarm strobo `2.5 detik`, muncul di *Security Notification* lengkap dengan tombol *Quick-Register* |
 | **`RFID TIMEOUT`** | Plat terdaftar berhasil dibaca kamera, tetapi pengendara tidak men-tap kartu RFID hingga `RFID_WAIT_TIMEOUT` (`12 detik`) | `RFID TIMEOUT` | Palang **tetap tertutup**, alarm strobo `2.5 detik`, dicatat sebagai event keamanan (**tidak** menambah hitungan kendaraan keluar di grafik *Trendline*) |
 | **`DB_OFFLINE`** | Service PostgreSQL lokal mati / gagal diakses | `TIDAK TERDAFTAR` | Palang **tetap tertutup**, LCD tampilkan `! DATABASE OFFLINE !`, log dicoba kirim langsung ke Supabase (`_post_log_direct`) agar jejak tidak hilang |
 
@@ -330,14 +372,14 @@ Perintah buka palang & HMI dari dashboard tidak lewat Supabase: langsung ke API 
 ## 💻 Web Dashboard Petugas, Portal Civitas & REST API Lokal
 
 ### 1. Web Dashboard Petugas (`web_dashboard/index.html`)
-Aplikasi Single-Page Application (SPA) mandiri tanpa *build step* dengan navigasi bersih (`/dashboard`, `/trendline`, `/vehicle-log`, `/vehicles`, `/security`, `/login`) dan sinkronisasi data *live* otomatis setiap 3 detik:
+Aplikasi Single-Page Application (SPA) mandiri tanpa *build step* dengan navigasi bersih (`/dashboard`, `/trendline`, `/vehicle-log`, `/vehicles`, `/security`, `/hmi`, `/login`). Halaman selalu disajikan oleh Mini PC, dan semua data diambil dari API lokal (`/api/*`, PostgreSQL Mini PC) dengan pembaruan *live* otomatis setiap 3 detik. Role `ADMIN` mengakses semua halaman; role `USER` hanya Dashboard, Trendline, Vehicle Log, dan HMI (monitoring):
 
 - **Dashboard (`/dashboard`):** Ringkasan total kendaraan keluar hari ini, total deteksi hari ini, indikator jumlah peringatan keamanan aktif, grafik garis arus kendaraan keluar per jam hari ini, persentase distribusi per kategori civitas, rata-rata *confidence* ALPR harian, serta 6 log kendaraan terbaru.
 - **Trendline (`/trendline`):** Visualisasi grafik interaktif arus kendaraan keluar dengan 3 mode rentang waktu:
   - **1 Jam (`1h`):** Interval per 5 menit (60 menit terakhir atau jam spesifik yang dipilih).
   - **1 Hari (`1d`):** Interval per jam (`00:00` – `23:59` pada tanggal yang dipilih).
   - **1 Bulan (`1m`):** Interval per hari dalam satu bulan penuh.
-  Dilengkapi tombol geser periode lampau (`‹` / `›`), pemilih tanggal/jam/bulan, tombol kembali ke mode *Live*, metrik total keluar, waktu puncak (*peak hour*), rata-rata arus, serta pemuatan data historis penuh via `/api/logs/trend` (lokal) atau paginasi otomatis Supabase.
+  Dilengkapi tombol geser periode lampau (`‹` / `›`), pemilih tanggal/jam/bulan, tombol kembali ke mode *Live*, metrik total keluar, waktu puncak (*peak hour*), rata-rata arus, serta pemuatan data historis penuh via `/api/logs/trend`.
 - **Vehicle Log (`/vehicle-log`):** Tabel riwayat lengkap dengan pencarian *real-time* (plat nomor, nama, atau UID RFID), filter kategori, pengurutan naik/turun pada setiap kolom, pilihan jumlah baris per halaman, modal rincian aktivitas kendaraan, serta fitur **Export CSV** (berformat UTF-8 BOM yang langsung rapi dibuka di Microsoft Excel).
 - **Registered Vehicles (`/vehicles`):** Manajemen penuh (Tambah, Edit, Hapus dengan modal konfirmasi) kendaraan terdaftar, kartu metrik jumlah kartu aktif vs menunggu *Auto-Bind*, rincian jumlah per kategori (`STUDENT / LECTURER / ACADEMIC COMMUNITY / OTHERS`), serta filter pencarian dan status kartu.
 - **Security Notification (`/security`):**
@@ -346,11 +388,11 @@ Aplikasi Single-Page Application (SPA) mandiri tanpa *build step* dengan navigas
   - **Daftar Peringatan Keamanan & Aksi Cepat:** Menampilkan kartu peringatan (`RFID MISMATCH`, `UNREGISTERED`, `RFID TIMEOUT`, `OCR FAILED`, `MANUAL OPEN`) dengan filter *All / Unread*, tombol **⚡ Daftarkan & Buka Palang** (*On-The-Spot Quick Register* dalam satu langkah), serta tombol **Buka Palang Manual** dengan dialog konfirmasi keamanan beridentitas operator.
 
 ### 2. Portal Registrasi Mandiri Civitas (`web_dashboard/register.html`)
-Dapat diakses publik melalui rute `/register` atau `/daftar` (di server lokal `:5050` maupun lewat domain Cloudflare Tunnel):
+Dapat diakses publik melalui rute `/register` atau `/daftar` (di server lokal `:5050` maupun lewat domain Cloudflare Tunnel). Halamannya disajikan Mini PC, tetapi data pendaftaran disimpan **langsung ke Supabase** (REST + anon key di `supabase_config.js`), lalu ditarik ke PostgreSQL lokal oleh `SyncWorker`. Login admin di portal ini mencoba `/api/login` Mini PC lebih dulu, lalu tabel `users` Supabase sebagai cadangan:
 - **Tab 📝 Daftar Baru:** Menampilkan ilustrasi *live preview* plat nomor Indonesia, 3 kotak input plat pintar (*auto-advance* saat mengetik angka/huruf & mendukung *paste* plat utuh), pilihan 4 kategori civitas, input Nama & NIM/NIP, serta mode default **Auto-Bind Kartu RFID** (atau input UID manual jika memiliki USB reader). Menghasilkan kartu bukti registrasi beserta panduan 4 langkah aktivasi di gerbang keluar.
 - **Tab 🔄 Cek / Ganti Plat:** Memungkinkan civitas (mode *Guest*) mengecek status keterikatan kartu RFID menggunakan NIM/NIP atau Plat Nomor. Fitur perubahan nomor plat kendaraan (dengan mempertahankan UID kartu RFID yang sama) dikunci khusus dan hanya terbuka setelah **Login Admin** (`role = ADMIN`).
 
-### 3. Spesifikasi Endpoint Server Lokal (`http://<IP-Mini-PC>:5050`)
+### 3. Spesifikasi Endpoint Server Lokal (`http://<IP-Mini-PC>:5050` atau `https://<domain>` via nginx)
 
 Disediakan oleh [`smart_gate/web/stream_server.py`](smart_gate/web/stream_server.py) dan [`smart_gate/web/local_api.py`](smart_gate/web/local_api.py):
 
@@ -366,7 +408,7 @@ Disediakan oleh [`smart_gate/web/stream_server.py`](smart_gate/web/stream_server
 | `GET` | `/`, `/dashboard`, `/trendline`, ... | Melayani aset statis dan rute SPA `web_dashboard/index.html` |
 
 #### Endpoint REST API Dashboard Lokal (`/api/*`)
-> Semua endpoint di bawah ini (kecuali `/api/login`) mewajibkan header `Authorization: Bearer <token>`.
+> Semua endpoint di bawah ini (kecuali `/api/login`) mewajibkan header `Authorization: Bearer <token>`. `POST /api/vehicles`, `/api/vehicles/delete`, `/api/gate/open`, dan `/api/system/command` khusus role `ADMIN` (role lain mendapat `403`). Tanpa CORS (same-origin).
 
 | Metode | Endpoint | Payload / Query | Respons & Fungsi |
 |---|---|---|---|
@@ -378,8 +420,10 @@ Disediakan oleh [`smart_gate/web/stream_server.py`](smart_gate/web/stream_server
 | `GET` | `/api/vehicles` | — | Daftar seluruh kendaraan civitas aktif dari PostgreSQL lokal |
 | `POST` | `/api/vehicles` | `{id?, plate, owner, category, nim_nip, rfid_uid}` | Menambah atau mengedit kendaraan lokal (validasi duplikat plat/RFID, tandai `dirty = TRUE`, picu sinkronisasi) |
 | `POST` | `/api/vehicles/delete` | `{id}` | *Soft-delete* kendaraan lokal (`deleted = TRUE`, melepas `rfid_uid` agar kartu langsung bebas dipakai lagi) |
-| `POST` | `/api/gate/open` | `{reason, plate}` | Memasukkan perintah buka palang langsung ke antrean memori `main.py` (`source = "LOCAL"`, tanpa internet) |
+| `POST` | `/api/gate/open` | `{reason, plate}` | Memasukkan perintah buka palang langsung ke antrean memori `main.py` (tanpa internet); log `WEB_MANUAL` dicatat `main.py` saat palang benar-benar terbuka |
 | `GET` | `/api/sync` | — | Status kesehatan database lokal, koneksi Supabase, waktu sinkronisasi terakhir, dan jumlah log tertunda |
+| `GET` | `/api/system/status` | — | Snapshot kondisi gerbang untuk HMI: ESP32, sensor IR 1/2, tombol, sudut palang, teks LCD, RFID terakhir, tahap proses, hasil deteksi terakhir, buzzer (`503` jika `main.py` belum siap) |
+| `POST` | `/api/system/command` | `{command, reason?, plate?}` | Perintah HMI: `OPEN_GATE`, `CAPTURE`, `BEEP`, `BUZZER_ON`, `BUZZER_OFF` (latch) |
 
 ---
 
@@ -388,7 +432,7 @@ Disediakan oleh [`smart_gate/web/stream_server.py`](smart_gate/web/stream_server
 ```text
 main/
 ├── main.py                           # Program utama gerbang keluar (SmartParkingExitGate) & CLI entry point
-├── config.py                         # Pusat konfigurasi ALPR, kamera, ESP32, RFID, timing, DB lokal & Supabase
+├── config.py                         # Pusat konfigurasi ALPR, kamera, ESP32, RFID, timing, DB lokal & salinan Supabase
 ├── requirements.txt                  # Daftar paket dependensi Python untuk Mini PC / Laptop
 ├── README.md                         # Dokumentasi teknis proyek
 │
@@ -401,7 +445,7 @@ main/
 │   │   ├── camera.py                 #     CameraStream (Thread capture 1080p MJPG) & CLI pendeteksi webcam
 │   │   ├── local_alpr.py             #     ALPR Offline ONNX/OpenVINO (YOLOv8/26 + FastPlateOCR/PP-OCRv5 + fix_plate)
 │   │   └── plate_recognizer.py       #     Klien REST Plate Recognizer Cloud API & fungsi anotasi draw_results()
-│   ├── database/                     #   Penyimpanan lokal-first & sinkronisasi cloud
+│   ├── database/                     #   Penyimpanan lokal-first & salinan cloud Supabase
 │   │   ├── gate_database.py          #     Fasad GateDatabase (lookup, verify_dual_auth, auto-bind, log, antrean gate)
 │   │   ├── local_db.py               #     LocalDB (psycopg3 ConnectionPool, PBKDF2 auth, sesi, auto security_alerts)
 │   │   ├── local_schema.sql          #     Skema PostgreSQL lokal (dibuat & dimigrasi otomatis saat start)
@@ -478,6 +522,8 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
 | `CAMERA_BACKEND` | `"MSMF"` | Backend kamera di Windows: `"MSMF"` (disarankan untuk 1080p MJPG 30fps) atau `"DSHOW"`. Di Linux otomatis memakai `V4L2` |
 | `CAMERA_WIDTH` / `CAMERA_HEIGHT` | `1920` / `1080` | Resolusi tangkapan kamera (otomatis turun ke resolusi maksimal kamera bila tidak didukung) |
 | `CAMERA_FPS` / `CAMERA_MJPG` | `30` / `True` | Target frame rate dan aktivasi kompresi perangkat keras `MJPG` pada webcam USB |
+| `CAMERA_AUTOFOCUS` / `CAMERA_FOCUS` | `True` / `523` | `True` = autofocus kontinu; `False` = fokus manual dikunci di `CAMERA_FOCUS` (NYK NEMESIS di Linux: `0`–`1023`). Fokus manual disarankan untuk ALPR agar kamera tidak "mencari fokus" saat mobil datang. Diterapkan setiap kamera dibuka (Linux via `v4l2-ctl`, Windows via OpenCV) |
+| `CAMERA_POWER_LINE_HZ` | `50` | Anti-flicker lampu sesuai frekuensi listrik (Indonesia `50`; `60`, `0` = mati, `None` = bawaan kamera). Khusus Linux (`v4l2-ctl`, paket `v4l-utils`) |
 | `PREVIEW_WIDTH` | `960` | Lebar jendela *preview* OpenCV di layar desktop (agar citra 1080p muat di monitor) |
 | `SHOW_PREVIEW` | `sys.platform.startswith('win')` | Tampilkan jendela GUI kamera OpenCV (otomatis `True` di Windows, `False` di Mini PC Linux *headless*) |
 | `SAVE_RESULTS` / `OUTPUT_DIR` | `True` / `"output/"` | Simpan tangkapan mentah (`latest_capture.jpg`) dan hasil anotasi (`exit_<ts>.jpg`) ke disk |
@@ -562,7 +608,7 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
    python -m smart_gate.vision.camera
    ```
 2. Salin nama kamera yang direkomendasikan ke `CAMERA_NAME` di [`config.py`](config.py).
-3. Atur kredensial `SUPABASE_URL` dan `SUPABASE_KEY` pada [`config.py`](config.py) **dan** pada [`web_dashboard/supabase_config.js`](web_dashboard/supabase_config.js):
+3. Atur kredensial Supabase: `SUPABASE_URL` dan `SUPABASE_KEY` pada [`config.py`](config.py) (dipakai `SyncWorker`), **dan** pada [`web_dashboard/supabase_config.js`](web_dashboard/supabase_config.js) (dipakai portal `register.html` saja; dashboard petugas tidak memakainya):
    ```javascript
    // web_dashboard/supabase_config.js
    window.SUPABASE_CONFIG = {
@@ -571,11 +617,12 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
    };
    ```
 
-### Tahap 4: Inisialisasi Database Cloud (Supabase)
+### Tahap 4: Inisialisasi Salinan Cloud (Supabase)
 1. Buka proyek Anda di **Supabase Dashboard → SQL Editor**.
 2. Pilih skrip sesuai kondisi proyek:
    - **Proyek Supabase baru:** Salin seluruh isi [`supabase/schema.sql`](supabase/schema.sql) dan klik **Run** (membuat tabel `users`, `registered_vehicles`, `vehicle_logs`, `security_alerts`, kebijakan RLS, publikasi Realtime, serta akun awal).
-   - **Proyek Supabase lama yang sudah berisi data:** Jalankan [`supabase/migration_sync.sql`](supabase/migration_sync.sql) sekali untuk menambahkan kolom sinkronisasi tanpa menghapus data yang sudah ada.
+   - **Proyek Supabase lama yang sudah berisi data:** Jalankan [`supabase/migration_sync.sql`](supabase/migration_sync.sql) sekali untuk menambahkan kolom sinkronisasi. Data kendaraan, log, dan akun tidak terhapus, tetapi **bagian 9** menghapus tabel lama `gate_commands` & `system_status` (peninggalan dashboard Netlify yang sudah tidak dipakai).
+3. Supabase bersifat opsional: jika `SUPABASE_URL` dibiarkan placeholder, sistem berjalan 100% lokal tanpa salinan cloud (portal `/register` tidak dapat menyimpan data).
 
 ### Tahap 5: Inisialisasi Database Lokal PostgreSQL (Mini PC)
 1. Instal **PostgreSQL (versi 16+)** di Mini PC:
@@ -614,7 +661,7 @@ python main.py --image uji_alpr/uji1.jpg
 | **`M`** | Membuka palang gerbang keluar secara manual (*Manual Override* petugas, sama seperti menekan Push Button fisik) |
 | **`Q`** atau **`ESC`** | Menghentikan program dengan aman (`cleanup()`: mematikan buzzer, membersihkan LCD, menutup kamera, server stream, dan pool DB) |
 
-### Tahap 7: Mengakses Web Dashboard & Deployment Cloud
+### Tahap 7: Mengakses Web Dashboard
 - **Jaringan Lokal Pos Keamanan (Direkomendasikan — dengan Live Kamera & Offline Mode):**
   Saat `main.py` berjalan, buka browser dari PC/Tablet/HP di jaringan WiFi/LAN yang sama ke alamat yang tercetak di terminal:
   - Dashboard Petugas: `http://<IP-Mini-PC>:5050`
@@ -626,8 +673,89 @@ python main.py --image uji_alpr/uji1.jpg
   python -m http.server 8080
   # Buka http://localhost:8080 — hanya tampilan; login & data butuh API Mini PC (main.py)
   ```
-- **Akses dari Internet (Cloudflare Tunnel):**
-  Mini PC menjalankan `cloudflared` (tunnel ke domain) → nginx port 80 menyajikan `web_dashboard/` dan meneruskan `/api/`, `/video_feed`, `/capture`, `/snapshot`, `/status` ke `127.0.0.1:5050`; rute `/register` & `/daftar` diarahkan ke `register.html`. `main.py` berjalan sebagai service systemd `smartgate`.
+- **Dari Internet (Cloudflare Tunnel):** buka `https://<domain>` dan `https://<domain>/register`. Fiturnya sama dengan akses LAN (termasuk live kamera & HMI), selama `main.py` dan internet Mini PC menyala. Cara memasangnya ada di Tahap 8.
+
+### Tahap 8: Deploy Produksi di Mini PC Ubuntu (systemd + nginx + Cloudflare Tunnel)
+1. **Salin kode ke `/opt/smartgate`** dan buat *virtual environment* `venv` di dalamnya (`python3 -m venv venv && venv/bin/pip install -r requirements.txt`), lalu jalankan Tahap 5.
+2. **Service gerbang** `/etc/systemd/system/smartgate.service`:
+   ```ini
+   [Unit]
+   Description=Smart Parking Exit Gate FT UNTIRTA (main.py)
+   After=network-online.target postgresql.service
+   Wants=network-online.target postgresql.service
+
+   [Service]
+   Type=simple
+   User=capstone7
+   Group=capstone7
+   SupplementaryGroups=dialout input video
+   WorkingDirectory=/opt/smartgate
+   Environment=PYTHONUNBUFFERED=1
+   ExecStart=/opt/smartgate/venv/bin/python main.py
+   # SIGINT = KeyboardInterrupt di main.py -> cleanup() (palang, LCD, sinkronisasi) berjalan normal
+   KillSignal=SIGINT
+   TimeoutStopSec=20
+   Restart=always
+   RestartSec=5
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now smartgate
+   ```
+3. **nginx** (`sudo apt install -y nginx`) `/etc/nginx/sites-available/smartgate` (aktifkan dengan symlink ke `sites-enabled/`):
+   ```nginx
+   server {
+       listen 80 default_server;
+       server_name _;
+       root /opt/smartgate/web_dashboard;
+       index index.html;
+
+       location = /register { try_files /register.html =404; }
+       location = /daftar   { try_files /register.html =404; }
+
+       location /video_feed {                       # MJPEG: jangan di-buffer
+           proxy_pass http://127.0.0.1:5050;
+           proxy_http_version 1.1;
+           proxy_buffering off;
+           proxy_read_timeout 3600s;
+       }
+       location /api/ {
+           proxy_pass http://127.0.0.1:5050;
+           proxy_http_version 1.1;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_buffering off;
+           proxy_read_timeout 60s;
+       }
+       location ~ ^/(snapshot|frame|status|health|capture|capture_info|capture\.jpg)(/|$) {
+           proxy_pass http://127.0.0.1:5050;
+           proxy_http_version 1.1;
+           proxy_buffering off;
+       }
+       location / { try_files $uri $uri/ /index.html; }
+   }
+   ```
+   ```bash
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+   Aturan rute `/register` & `/daftar` di nginx harus sama dengan `_serve_dashboard_file()` di `smart_gate/web/stream_server.py`.
+4. **Cloudflare Tunnel:** pasang `cloudflared`, lalu `cloudflared tunnel login` → `cloudflared tunnel create smartgate-tunnel` → `cloudflared tunnel route dns smartgate-tunnel <domain>`. Isi `/etc/cloudflared/config.yml`:
+   ```yaml
+   tunnel: <UUID-tunnel>
+   credentials-file: /etc/cloudflared/<UUID-tunnel>.json
+   ingress:
+     - hostname: <domain>
+       service: http://localhost:80
+     - service: http_status:404
+   ```
+   ```bash
+   sudo cloudflared service install
+   sudo systemctl enable --now cloudflared
+   ```
+5. **Disarankan:** `sudo systemctl disable --now ModemManager` (dapat mengganggu port serial ESP32). Pemeriksaan sehari-hari ada di bagian [Cek Kondisi Sistem](#-cek-kondisi-sistem-mini-pc-ubuntu).
 
 ---
 
@@ -683,11 +811,120 @@ python uji_esp32_minipc/uji_lcd.py --mode 20x4 --port COM5
 
 ---
 
+## 🩺 Cek Kondisi Sistem (Mini PC Ubuntu)
+
+Perintah di bawah dijalankan di Mini PC (langsung atau lewat `ssh capstone7@<IP-Mini-PC>`). Kode ada di `/opt/smartgate`, `main.py` berjalan sebagai service systemd **`smartgate`**, dan dashboard diakses dari internet lewat **Cloudflare Tunnel → nginx (port 80) → `127.0.0.1:5050`**.
+
+### 1. Cek Cepat (Semua Komponen Sekaligus)
+```bash
+systemctl is-active smartgate nginx cloudflared postgresql   # Harus 4x "active"
+curl -s http://localhost:5050/status; echo                     # {"status":"ok","camera":"active"}
+curl -s -o /dev/null -w '%{http_code}\n' https://<domain-anda>/api/me   # 401 = API jalan lewat domain (belum login)
+```
+
+| Hasil | Arti |
+|---|---|
+| `smartgate` bukan `active` | Program gerbang mati → lihat bagian 2 |
+| `/status` gagal tetapi `smartgate` aktif | `main.py` masih memuat model / kamera (tunggu ±30 detik) |
+| Domain `502` | nginx & tunnel jalan, tetapi `main.py` (`:5050`) tidak menjawab |
+| Domain tidak bisa dibuka sama sekali | Tunnel atau internet Mini PC bermasalah → lihat bagian 4 |
+
+### 2. Service Gerbang (`smartgate` / `main.py`)
+```bash
+systemctl status smartgate --no-pager          # Status, PID, waktu mulai, cuplikan log terakhir
+journalctl -u smartgate -f                     # Log langsung (Ctrl+C untuk keluar)
+journalctl -u smartgate -b --no-pager | tail -50                    # Log sejak Mini PC terakhir menyala
+journalctl -u smartgate --since "1 hour ago" | grep -E "WARN|ERROR|Traceback"   # Hanya peringatan & error
+systemctl show smartgate -p NRestarts -p ActiveEnterTimestamp       # Berapa kali crash & restart otomatis
+
+sudo systemctl restart smartgate               # Restart (mis. setelah git pull / ubah config.py)
+sudo systemctl stop smartgate                  # Hentikan (mis. sebelum uji manual / uji_esp32_minipc)
+sudo systemctl start smartgate                 # Jalankan lagi
+systemctl is-enabled smartgate                 # "enabled" = otomatis jalan saat boot
+```
+Baris log penting saat start: `[OK] Database lokal PostgreSQL terhubung.`, `[OK] ALPR lokal siap`, `[OK] Webcam aktif`, `[OK] Gerbang keluar siap beroperasi`. `[WARN] ESP32 belum terdeteksi` berarti gerbang berjalan dalam mode simulasi.
+
+> Menjalankan `main.py` manual (`venv/bin/python main.py`) hanya boleh setelah `sudo systemctl stop smartgate`, karena kamera, port serial ESP32, dan port `5050` tidak bisa dipakai dua program sekaligus.
+
+### 3. Endpoint Web (Lokal & Domain)
+```bash
+curl -s http://localhost:5050/status; echo                        # Server Python
+curl -s http://localhost:5050/capture/info | head -c 300; echo    # Hasil capture terakhir
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost/        # nginx menyajikan dashboard (200)
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost/api/me  # nginx -> API lokal (401 = normal)
+curl -s -m 4 -o /dev/null -w '%{http_code} %{size_download} byte\n' http://localhost:5050/video_feed   # Stream kamera (200, byte > 0)
+```
+
+### 4. Cloudflare Tunnel & nginx
+```bash
+systemctl status cloudflared --no-pager
+cloudflared tunnel list                        # Kolom CONNECTIONS harus terisi (mis. 1xsin12, 1xsin19, ...)
+cloudflared tunnel info smartgate-tunnel
+journalctl -u cloudflared -n 50 --no-pager | grep -E "ERR|Registered"
+cat /etc/cloudflared/config.yml                # Domain -> http://localhost:80
+
+sudo nginx -t                                  # Cek sintaks konfigurasi
+sudo systemctl reload nginx                    # Terapkan konfigurasi baru
+cat /etc/nginx/sites-available/smartgate       # Aturan proxy /api, /video_feed, /capture, /status
+sudo tail -n 30 /var/log/nginx/error.log       # Error proxy (mis. "connect() failed" = main.py mati)
+```
+
+### 5. Perangkat Keras (ESP32, RFID, Kamera)
+```bash
+ls -l /dev/ttyUSB* /dev/ttyACM*                # ESP32 terhubung? (tidak ada = kabel/driver)
+sudo dmesg | tail -20                          # Apa yang terjadi saat USB dicolok / dicabut
+lsusb                                          # Daftar perangkat USB (kamera NYK NEMESIS, ESP32, reader RFID)
+ls /dev/input/by-id/                           # Reader RFID USB (muncul sebagai *-event-kbd)
+ls /dev/video*                                 # Webcam
+groups                                         # User wajib di grup dialout (ESP32), input (RFID), video (kamera)
+systemctl is-active ModemManager               # Sebaiknya "inactive": ModemManager bisa mengganggu port ESP32
+```
+Uji LCD/serial ESP32 tanpa program gerbang: `sudo systemctl stop smartgate`, lalu `venv/bin/python uji_esp32_minipc/uji_lcd.py --mode 20x4 --port /dev/ttyUSB0`, dan `sudo systemctl start smartgate` setelah selesai.
+
+### 6. Database PostgreSQL Lokal & Salinan Supabase
+```bash
+systemctl status postgresql --no-pager
+psql "postgresql://smart_gate@localhost/smart_gate"     # Masuk ke database (password = LOCAL_DB_URL di config.py)
+```
+Query yang berguna di dalam `psql`:
+```sql
+SELECT COUNT(*) AS log_belum_terkirim FROM vehicle_logs WHERE NOT synced;     -- antrean ke Supabase (0 = tersinkron)
+SELECT created_at, plate, status, method FROM vehicle_logs ORDER BY created_at DESC LIMIT 10;  -- 10 log terakhir
+SELECT plate, owner, rfid_uid FROM registered_vehicles WHERE NOT deleted ORDER BY plate;         -- kendaraan terdaftar
+SELECT plate, deleted FROM registered_vehicles WHERE dirty;                   -- perubahan kendaraan yang belum terkirim
+SELECT COUNT(*) FROM security_alerts WHERE NOT synced;                         -- notifikasi keamanan yang belum terkirim
+```
+Keluar dari `psql` dengan `\q`. Log sinkronisasi juga terlihat di `journalctl -u smartgate | grep SYNC`.
+
+### 7. Sumber Daya & Jaringan Mini PC
+```bash
+uptime                                         # Lama menyala & beban CPU (load average)
+free -h                                        # Pemakaian RAM
+df -h /                                        # Sisa disk (folder output/ bertambah tiap capture)
+du -sh /opt/smartgate/output                   # Ukuran hasil capture
+top -o %CPU                                    # Proses paling berat (q untuk keluar)
+ip -br addr                                    # Alamat IP Mini PC
+ss -ltnp                                       # Port yang terbuka: 22 (SSH), 80 (nginx), 5050 (main.py), 5432 (PostgreSQL, lokal saja)
+ping -c 3 1.1.1.1                              # Koneksi internet
+```
+
+### 8. Memperbarui Kode
+```bash
+cd /opt/smartgate
+git status                                     # Harus bersih sebelum pull
+git pull
+sudo systemctl restart smartgate
+journalctl -u smartgate -f                     # Pastikan muncul "[OK] Gerbang keluar siap beroperasi"
+```
+
+---
+
 ## 🔧 Pemecahan Masalah (Troubleshooting)
 
 | Gejala / Kendala | Penyebab Umum | Solusi |
 |---|---|---|
 | Error `cv2.imshow` / `The function is not implemented` saat start | `fast-plate-ocr` memasang `opencv-python-headless` yang menimpa GUI OpenCV | Jalankan `pip install --force-reinstall --no-deps opencv-python` di dalam `.venv` aktif (atau set `SHOW_PREVIEW = False` pada server tanpa monitor). |
+| Gambar plat blur saat mobil datang / gambar berkedip-bergaris di bawah lampu | Autofocus masih mencari fokus, atau anti-flicker kamera tidak sesuai listrik 50 Hz | Cari fokus tertajam dengan `v4l2-ctl -d /dev/video0 -c focus_automatic_continuous=0 -c focus_absolute=<nilai>` saat mobil di titik Sensor IR 1, lalu isi `CAMERA_AUTOFOCUS = False` & `CAMERA_FOCUS = <nilai>`; pastikan `CAMERA_POWER_LINE_HZ = 50`. Restart `smartgate`. |
 | Kamera 1080p patah-patah (`~1–5 fps`) atau lama saat dibuka di Windows | Backend DirectShow mengabaikan format MJPG pada sebagian webcam | Pastikan `CAMERA_BACKEND = "MSMF"` dan `CAMERA_MJPG = True` di `config.py`. |
 | ESP32 selalu dalam `[SIMULASI]` / tidak terdeteksi | Kabel hanya kabel *charge* (tanpa jalur data), driver USB-Serial belum ada, atau port dipakai aplikasi lain | Gunakan kabel USB data, instal driver **CP210x** / **CH340**, tutup *Arduino Serial Monitor*, atau isi `ESP32_PORT` manual (`"COM5"` / `"/dev/ttyUSB0"`). |
 | Muncul `[WARN] Push button gangguan / kabel putus` (`ERR:BTN_FAULT`) | Kabel Push Button NC terlepas/putus, atau Anda memasang tombol jenis **NO** tanpa mengubah firmware | Periksa sambungan kabel antara `GPIO27` dan `GND` (saat tombol bebas harus terhubung tertutup). Jika memakai tombol NO, ubah `BUTTON_IS_NC = false` di `smart_gate_esp32.ino` lalu upload ulang. |
