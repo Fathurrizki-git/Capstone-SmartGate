@@ -56,6 +56,7 @@ class GateDatabase:
         self.commands = queue.Queue()
         self.sync = SyncWorker(self.local)
         self.status_provider = None  # SystemStatus.snapshot, diset main.py (halaman HMI)
+        self.camera = None           # CameraStream, diset main.py (fokus & refresh kamera dari dashboard)
         self._last_db_warning = 0.0
 
     def _warn_db(self, err):

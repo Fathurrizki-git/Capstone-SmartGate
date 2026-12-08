@@ -383,6 +383,7 @@ Aplikasi Single-Page Application (SPA) mandiri tanpa *build step* dengan navigas
 - **Vehicle Log (`/vehicle-log`):** Tabel riwayat lengkap dengan pencarian *real-time* (plat nomor, nama, atau UID RFID), filter kategori, pengurutan naik/turun pada setiap kolom, pilihan jumlah baris per halaman, modal rincian aktivitas kendaraan, serta fitur **Export CSV** (berformat UTF-8 BOM yang langsung rapi dibuka di Microsoft Excel).
 - **Registered Vehicles (`/vehicles`):** Manajemen penuh (Tambah, Edit, Hapus dengan modal konfirmasi) kendaraan terdaftar, kartu metrik jumlah kartu aktif vs menunggu *Auto-Bind*, rincian jumlah per kategori (`STUDENT / LECTURER / ACADEMIC COMMUNITY / OTHERS`), serta filter pencarian dan status kartu.
 - **Security Notification (`/security`):**
+  - **Kontrol Kamera (di bawah status `Aktif` / `Tidak Aktif`):** tombol **Refresh Kamera** (melepas & membuka ulang webcam di Mini PC), pilihan **Auto Fokus / Manual Fokus**, dan **slider fokus manual** yang langsung terlihat efeknya di live kamera. Pengaturan disimpan Mini PC di `camera_settings.json` sehingga bertahan saat restart (menimpa `CAMERA_AUTOFOCUS` / `CAMERA_FOCUS` di `config.py`).
   - **Panel Live Kamera ALPR:** Memutar video langsung via **MJPEG push** (`/video_feed`) dengan *watchdog* koneksi 5 detik dan *automatic fallback* ke loop `/snapshot`, dilengkapi tombol **Snapshot** untuk mengunduh tangkapan layar PNG ber-stempel tanggal & waktu.
   - **Panel Hasil Snapshot Sistem:** Menampilkan tangkapan citra terakhir saat pemicu gerbang bekerja (`/capture` & `/capture/info`) lengkap dengan kotak *bounding box* hijau pada plat nomor, lencana status verifikasi real-time (`PLAT TERDETEKSI`, `MENUNGGU RFID`, `PINDAI ULANG`, `AKSES DITERIMA`, `RFID TIDAK COCOK`, `TIDAK TERDAFTAR`, `RFID TIMEOUT`, dll.), akurasi OCR, nama pemilik, dan waktu deteksi.
   - **Daftar Peringatan Keamanan & Aksi Cepat:** Menampilkan kartu peringatan (`RFID MISMATCH`, `UNREGISTERED`, `RFID TIMEOUT`, `OCR FAILED`, `MANUAL OPEN`) dengan filter *All / Unread*, tombol **⚡ Daftarkan & Buka Palang** (*On-The-Spot Quick Register* dalam satu langkah), serta tombol **Buka Palang Manual** dengan dialog konfirmasi keamanan beridentitas operator.
@@ -408,7 +409,7 @@ Disediakan oleh [`smart_gate/web/stream_server.py`](smart_gate/web/stream_server
 | `GET` | `/`, `/dashboard`, `/trendline`, ... | Melayani aset statis dan rute SPA `web_dashboard/index.html` |
 
 #### Endpoint REST API Dashboard Lokal (`/api/*`)
-> Semua endpoint di bawah ini (kecuali `/api/login`) mewajibkan header `Authorization: Bearer <token>`. `POST /api/vehicles`, `/api/vehicles/delete`, `/api/gate/open`, dan `/api/system/command` khusus role `ADMIN` (role lain mendapat `403`). Tanpa CORS (same-origin).
+> Semua endpoint di bawah ini (kecuali `/api/login`) mewajibkan header `Authorization: Bearer <token>`. `POST /api/vehicles`, `/api/vehicles/delete`, `/api/gate/open`, `/api/system/command`, `/api/camera/focus`, dan `/api/camera/refresh` khusus role `ADMIN` (role lain mendapat `403`). Tanpa CORS (same-origin).
 
 | Metode | Endpoint | Payload / Query | Respons & Fungsi |
 |---|---|---|---|
@@ -424,6 +425,9 @@ Disediakan oleh [`smart_gate/web/stream_server.py`](smart_gate/web/stream_server
 | `GET` | `/api/sync` | — | Status kesehatan database lokal, koneksi Supabase, waktu sinkronisasi terakhir, dan jumlah log tertunda |
 | `GET` | `/api/system/status` | — | Snapshot kondisi gerbang untuk HMI: ESP32, sensor IR 1/2, tombol, sudut palang, teks LCD, RFID terakhir, tahap proses, hasil deteksi terakhir, buzzer (`503` jika `main.py` belum siap) |
 | `POST` | `/api/system/command` | `{command, reason?, plate?}` | Perintah HMI: `OPEN_GATE`, `CAPTURE`, `BEEP`, `BUZZER_ON`, `BUZZER_OFF` (latch) |
+| `GET` | `/api/camera` | — | Kondisi kamera & fokus: `{opened, name, autofocus, focus, min, max, step, supported}` |
+| `POST` | `/api/camera/focus` | `{autofocus, focus?}` | Ubah mode/nilai fokus (khusus `ADMIN`), disimpan ke `camera_settings.json` & langsung diterapkan |
+| `POST` | `/api/camera/refresh` | — | Lepas & buka ulang webcam (khusus `ADMIN`) |
 
 ---
 

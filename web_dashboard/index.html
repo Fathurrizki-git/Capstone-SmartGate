@@ -507,6 +507,20 @@ body.role-limited .admin-only{display:none!important}
 @keyframes blink{50%{opacity:0}}
 .det-box{display:none!important}
 .cam-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;align-items:center}
+/* Kontrol kamera (di bawah status Aktif/Tidak Aktif): refresh + mode fokus + slider fokus manual */
+.cam-ctrl{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px;margin:-6px 0 16px}
+.cam-ctrl .btn{height:38px;padding:0 14px;font-size:13px}
+.cam-ctrl .seg button{display:inline-flex;align-items:center;gap:6px;padding:7px 14px}
+.cam-ctrl .seg button:disabled{opacity:.45;cursor:not-allowed}
+.cam-focus{display:flex;align-items:center;gap:10px;flex:1 1 240px;max-width:420px;height:38px;padding:0 14px;border-radius:14px;
+  background:rgba(26,31,55,.6);font-size:12px;color:var(--graygray-300);transition:opacity .15s}
+.cam-focus input[type=range]{flex:1;min-width:80px;accent-color:var(--blue);cursor:pointer}
+.cam-focus .v{min-width:40px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600;color:#fff}
+.cam-focus.disabled{opacity:.45}
+.cam-focus.disabled input{cursor:not-allowed}
+#cam-refresh.busy svg{animation:camspin .9s linear infinite}
+@keyframes camspin{to{transform:rotate(360deg)}}
+@media (max-width:600px){.cam-ctrl{justify-content:stretch}.cam-focus{max-width:none}}
 .last-det{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}
 /* hasil snapshot sistem: kotak 1/2 lebar di bawah kamera (kiri) + data deteksi (kanan) */
 .cap-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px;align-items:stretch}
@@ -1040,8 +1054,20 @@ body.role-limited .hmi-hit{display:none}
         </div>
         <div class="card">
           <div class="card-head">
-            <div><div class="card-title">Real-Time Camera</div><div class="card-sub">CAM-01 | Gerbang Masuk FT Untirta</div></div>
-            <span class="chip" id="cam-status"><span class="live-dot" style="background:var(--graygray-400)"></span>Standby (Kamera ALPR)</span>
+            <div><div class="card-title">Real-Time Camera</div><div class="card-sub">Gerbang Fakultas Teknik Universitas Sultan Ageng Tirtayasa</div></div>
+            <span class="chip" id="cam-status"><span class="live-dot" style="background:var(--graygray-400)"></span>Tidak Aktif</span>
+          </div>
+          <div class="cam-ctrl">
+            <button type="button" class="btn btn-ghost" id="cam-refresh" title="Lepas &amp; buka ulang webcam di Mini PC"><span data-icon="refresh" data-size="15"></span>Refresh Kamera</button>
+            <div class="seg" role="group" aria-label="Mode fokus kamera">
+              <button type="button" data-camfocus="auto">Auto Fokus</button>
+              <button type="button" data-camfocus="manual">Manual Fokus</button>
+            </div>
+            <label class="cam-focus disabled" id="cam-focus-wrap" title="Aktif saat mode Manual Fokus">
+              <span data-icon="focus" data-size="15"></span>
+              <input type="range" id="cam-focus" min="0" max="1023" step="1" value="0" disabled aria-label="Nilai fokus manual">
+              <span class="v" id="cam-focus-val">-</span>
+            </label>
           </div>
           <div class="cam">
             <div class="cam-sim"></div>
@@ -1515,7 +1541,9 @@ body.role-limited .hmi-hit{display:none}
     alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
     gauge: '<path d="M3.5 18a9.5 9.5 0 1 1 17 0"/><path d="m12 13 4-4"/><circle cx="12" cy="13" r="1.2"/>',
-    volume: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'
+    volume: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+    refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5L3 9"/><path d="M3 3v6h6"/><path d="M4 13a8 8 0 0 0 14.6 4.5L21 15"/><path d="M21 21v-6h-6"/>',
+    focus: '<circle cx="12" cy="12" r="3"/><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/>'
   };
   function icon(name, size) {
     size = size || 18;
@@ -2501,6 +2529,7 @@ body.role-limited .hmi-hit{display:none}
     $('#clear-read').disabled = !state.alerts.some(function (a) { return a.read; });
     renderLastDetection();
     checkPythonStream();
+    loadCamFocus();
     startCapturePoll();
   }
   // Fallback data kotak snapshot dari log terakhir selama belum ada snapshot dari server Python
@@ -3127,14 +3156,19 @@ body.role-limited .hmi-hit{display:none}
     setCamIndicator(false);
   }
 
-  function showStreamLive(label) {
+  // Status kamera di kartu Real-Time Camera: hanya "Aktif" / "Tidak Aktif" (warna titik = penyebab)
+  var CAM_STATUS = { on: ['green', 'Aktif'], off: ['red', 'Tidak Aktif'], wait: ['orange', 'Tidak Aktif'], idle: ['graygray-400', 'Tidak Aktif'] };
+  function setCamStatus(kind) {
+    var el = $('#cam-status'), st = CAM_STATUS[kind] || CAM_STATUS.off;
+    if (el) el.innerHTML = '<span class="live-dot" style="background:var(--' + st[0] + ')"></span>' + st[1];
+  }
+
+  function showStreamLive() {
     var img = $('#cam-stream');
     if (img) img.hidden = false;
     setCamToggle(true);
     setCamIndicator(true);
-    if ($('#cam-status')) {
-      $('#cam-status').innerHTML = '<span class="live-dot" style="background:var(--green)"></span>' + label;
-    }
+    setCamStatus('on');
   }
 
   // Jaringan lokal: MJPEG push (/video_feed). Server mengirim setiap frame begitu tersedia
@@ -3150,7 +3184,7 @@ body.role-limited .hmi-hit{display:none}
     img.onload = function () {
       if (started) return; // MJPEG memicu onload pada frame pertama
       started = true;
-      showStreamLive('Live Kamera ALPR (Lokal Real-time MJPEG)');
+      showStreamLive();
     };
     img.onerror = function () {
       // MJPEG gagal (misal diblokir proxy): turun ke mode snapshot
@@ -3194,9 +3228,7 @@ body.role-limited .hmi-hit{display:none}
         if (consecutiveErrors > 3) {
           setCamIndicator(false);
         }
-        if (consecutiveErrors > 5 && $('#cam-status')) {
-          $('#cam-status').innerHTML = '<span class="live-dot" style="background:var(--orange)"></span>Menghubungkan Ulang Kamera...';
-        }
+        if (consecutiveErrors > 5) setCamStatus('wait');
         if (streamActive) streamNextTimer = setTimeout(fetchNext, 400);
       }, 3000);
 
@@ -3211,9 +3243,7 @@ body.role-limited .hmi-hit{display:none}
 
         setCamIndicator(true);
 
-        if ($('#cam-status')) {
-          $('#cam-status').innerHTML = '<span class="live-dot" style="background:var(--green)"></span>Live Kamera ALPR (Lokal Terhubung)';
-        }
+        setCamStatus('on');
 
         if (streamActive) {
           // Minimalkan latency: ambil frame berikutnya secepat mungkin (12ms)
@@ -3228,9 +3258,7 @@ body.role-limited .hmi-hit{display:none}
         if (consecutiveErrors > 3) {
           setCamIndicator(false);
         }
-        if (consecutiveErrors > 5 && $('#cam-status')) {
-          $('#cam-status').innerHTML = '<span class="live-dot" style="background:var(--red)"></span>Kamera Terputus / Reconnecting...';
-        }
+        if (consecutiveErrors > 5) setCamStatus('off');
         if (streamActive) streamNextTimer = setTimeout(fetchNext, 700);
       };
 
@@ -3252,9 +3280,7 @@ body.role-limited .hmi-hit{display:none}
       img.src = '';
       setCamIndicator(false);
       setCamToggle(false);
-      if ($('#cam-status')) {
-        $('#cam-status').innerHTML = '<span class="live-dot" style="background:var(--graygray-400)"></span>Live kamera hanya tersedia bila dashboard dibuka dari Mini PC';
-      }
+      setCamStatus('idle');
       return;
     }
 
@@ -3274,9 +3300,7 @@ body.role-limited .hmi-hit{display:none}
       clearTimeout(timeout);
       if (res.ok) {
         isPythonStreamActive = true;
-        if ($('#cam-status')) {
-          $('#cam-status').innerHTML = '<span class="live-dot" style="background:var(--green)"></span>Live Kamera ALPR (Lokal Terhubung)';
-        }
+        setCamStatus('on');
         startMjpegStream(cleanBase);
         return;
       }
@@ -3297,9 +3321,7 @@ body.role-limited .hmi-hit{display:none}
       img.src = '';
       setCamIndicator(false);
       setCamToggle(false);
-      if ($('#cam-status')) {
-        $('#cam-status').innerHTML = '<span class="live-dot" style="background:var(--red)"></span>Standby (Kamera ALPR)';
-      }
+      setCamStatus('off');
     };
     probe.src = cleanBase + '/snapshot?t=' + Date.now();
   }
@@ -3311,8 +3333,98 @@ body.role-limited .hmi-hit{display:none}
     if (img) { img.hidden = true; img.src = ''; }
     isPythonStreamActive = false;
     setCamToggle(false);
-    if (document.getElementById('cam-status')) {
-      document.getElementById('cam-status').innerHTML = '<span class="live-dot" style="background:var(--blue)"></span>Standby (Kamera ALPR)';
+    setCamStatus('idle');
+  }
+
+  /* =========================================================
+     KONTROL KAMERA (Refresh + Auto/Manual Fokus) — GET/POST /api/camera, /api/camera/focus, /api/camera/refresh
+     Pengaturan fokus disimpan Mini PC (camera_settings.json) sehingga bertahan saat restart.
+     ========================================================= */
+  var camCtrl = { info: null, loadedAt: 0, loading: false, dragging: false, sendTimer: null, sending: false, queued: null };
+
+  // Idempoten: renderSecurity() dipanggil berkali-kali (tiap tick Live), muat ulang paling cepat tiap 15 dtk
+  function loadCamFocus(force) {
+    if (camCtrl.loading || (!force && Date.now() - camCtrl.loadedAt < 15000)) return;
+    camCtrl.loading = true;
+    camCtrl.loadedAt = Date.now();
+    localApi('/api/camera').then(function (r) { camCtrl.info = r.camera; })
+      .catch(function () { camCtrl.info = null; })
+      .then(function () { camCtrl.loading = false; paintCamFocus(); });
+  }
+
+  function paintCamFocus() {
+    var info = camCtrl.info, slider = $('#cam-focus');
+    if (!slider) return;
+    var ok = !!info, manual = ok && !info.autofocus, canSlide = manual && info.supported !== false;
+    $$('[data-camfocus]').forEach(function (b) {
+      b.disabled = !ok;
+      b.classList.toggle('active', ok && (b.dataset.camfocus === 'manual') === manual);
+    });
+    $('#cam-focus-wrap').classList.toggle('disabled', !canSlide);
+    slider.disabled = !canSlide;
+    if (ok && !camCtrl.dragging) {
+      slider.min = info.min; slider.max = info.max; slider.step = info.step || 1;
+      slider.value = info.focus;
+    }
+    $('#cam-focus-val').textContent = ok ? (manual ? slider.value : 'Auto') : '-';
+  }
+
+  async function postCamFocus(body) {
+    var r = await localApi('/api/camera/focus', body);
+    camCtrl.info = r.camera;
+    camCtrl.loadedAt = Date.now();
+    paintCamFocus();
+    return r.camera;
+  }
+
+  async function setCamFocusMode(mode) {
+    if (!isAdmin() || !camCtrl.info) return;
+    var auto = mode === 'auto';
+    if (camCtrl.info.autofocus === auto) return;
+    try {
+      var cam = await postCamFocus({ autofocus: auto, focus: Number($('#cam-focus').value) });
+      toast(auto ? 'Auto fokus kamera aktif.' : 'Manual fokus aktif (nilai ' + cam.focus + '). Geser slider sampai plat tajam.', 'success');
+    } catch (err) {
+      toast('Gagal mengubah fokus: ' + (err.message || err), 'error');
+    }
+  }
+
+  // Slider: kirim maks. 1 permintaan sekaligus, nilai terakhir selalu terkirim (perubahan langsung terlihat di live kamera)
+  function sendCamFocusValue(value) {
+    camCtrl.queued = value;
+    if (camCtrl.sending) return;
+    camCtrl.sending = true;
+    var v = camCtrl.queued;
+    camCtrl.queued = null;
+    postCamFocus({ autofocus: false, focus: v })
+      .catch(function (err) { toast('Gagal mengubah fokus: ' + (err.message || err), 'error'); })
+      .then(function () {
+        camCtrl.sending = false;
+        if (camCtrl.queued !== null) sendCamFocusValue(camCtrl.queued);
+      });
+  }
+
+  async function refreshCamera() {
+    if (!isAdmin()) return;
+    var btn = $('#cam-refresh');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.classList.add('busy');
+    try {
+      await localApi('/api/camera/refresh', {});
+      stopCam();
+      setCamStatus('wait');
+      toast('Kamera sedang dimuat ulang...', 'info');
+      // Membuka webcam butuh beberapa detik; setelah itu sambungkan ulang stream & baca fokus terbaru
+      setTimeout(function () {
+        btn.disabled = false;
+        btn.classList.remove('busy');
+        if (state.route === 'security') { checkPythonStream(); loadCamFocus(true); }
+      }, 4000);
+    } catch (err) {
+      btn.disabled = false;
+      btn.classList.remove('busy');
+      toast('Gagal memuat ulang kamera: ' + (err.message || err), 'error');
     }
   }
 
@@ -4230,6 +4342,20 @@ body.role-limited .hmi-hit{display:none}
       else checkPythonStream();
     });
     if ($('#cam-snap')) $('#cam-snap').addEventListener('click', snapshot);
+    if ($('#cam-refresh')) $('#cam-refresh').addEventListener('click', refreshCamera);
+    $$('[data-camfocus]').forEach(function (b) {
+      b.addEventListener('click', function () { setCamFocusMode(b.dataset.camfocus); });
+    });
+    if ($('#cam-focus')) {
+      var fs = $('#cam-focus');
+      fs.addEventListener('pointerdown', function () { camCtrl.dragging = true; });
+      fs.addEventListener('input', function () {
+        $('#cam-focus-val').textContent = fs.value;
+        clearTimeout(camCtrl.sendTimer);
+        camCtrl.sendTimer = setTimeout(function () { sendCamFocusValue(Number(fs.value)); }, 120);
+      });
+      fs.addEventListener('change', function () { camCtrl.dragging = false; });
+    }
 
     // Modal
     $('#modal-close').addEventListener('click', closeModal);

@@ -9,3 +9,4 @@ venv/
 
 # Hasil tangkapan kamera & log runtime
 output/
+camera_settings.json

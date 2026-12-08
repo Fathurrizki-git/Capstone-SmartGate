@@ -17,6 +17,7 @@ Deteksi webcam yang tersambung:
 import os
 import sys
 import time
+import json
 import threading
 import subprocess
 
@@ -25,6 +26,7 @@ os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
 
 import cv2
 import config
+from smart_gate import PROJECT_ROOT
 
 try:
     from cv2_enumerate_cameras import enumerate_cameras
@@ -48,6 +50,38 @@ def get_backend() -> int:
     return cv2.CAP_ANY
 
 
+# Pengaturan fokus yang diubah dari dashboard (Security Notification) disimpan di sini agar
+# bertahan saat restart; jika file tidak ada, nilai dari config.py yang dipakai.
+FOCUS_SETTINGS_FILE = os.path.join(PROJECT_ROOT, "camera_settings.json")
+FOCUS_RANGE_DEFAULT = (0, 1023, 1)   # Rentang fokus bila tidak bisa dibaca dari kamera (NYK NEMESIS: 0-1023)
+
+
+def load_focus_settings() -> dict:
+    """{autofocus, focus}: config.py, ditimpa camera_settings.json (hasil pengaturan dashboard)."""
+    focus = getattr(config, 'CAMERA_FOCUS', None)
+    settings = {
+        "autofocus": bool(getattr(config, 'CAMERA_AUTOFOCUS', True)),
+        "focus": int(focus) if focus is not None else None,
+    }
+    try:
+        with open(FOCUS_SETTINGS_FILE, encoding="utf-8") as f:
+            saved = json.load(f)
+        if isinstance(saved.get("autofocus"), bool):
+            settings["autofocus"] = saved["autofocus"]
+        if isinstance(saved.get("focus"), int):
+            settings["focus"] = saved["focus"]
+    except (OSError, ValueError, AttributeError):
+        pass
+    return settings
+
+
+def save_focus_settings(settings: dict):
+    tmp = FOCUS_SETTINGS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"autofocus": settings["autofocus"], "focus": settings["focus"]}, f)
+    os.replace(tmp, FOCUS_SETTINGS_FILE)
+
+
 def _v4l2_ctl(*args, timeout=3.0):
     """Jalankan v4l2-ctl. Return stdout, atau None jika v4l2-ctl tidak ada / gagal."""
     try:
@@ -57,65 +91,90 @@ def _v4l2_ctl(*args, timeout=3.0):
     return res.stdout if res.returncode == 0 else None
 
 
-def _apply_controls_linux(idx: int):
-    """Fokus & anti-flicker lewat v4l2-ctl (nama kontrol dibaca dari kamera, beda versi kernel beda nama)."""
-    dev = f"/dev/video{idx}"
-    listing = _v4l2_ctl("-d", dev, "--list-ctrls")
+def _v4l2_controls(idx: int):
+    """{nama_kontrol: {min, max, step, value, ...}} dari v4l2-ctl --list-ctrls, atau None jika gagal."""
+    listing = _v4l2_ctl("-d", f"/dev/video{idx}", "--list-ctrls")
     if listing is None:
         return None
-    names = {line.split()[0] for line in listing.splitlines() if line.strip() and " 0x" in line}
+    ctrls = {}
+    for line in listing.splitlines():
+        if " 0x" not in line:
+            continue
+        name, _, rest = line.strip().partition(" ")
+        fields = {}
+        for part in rest.split(":", 1)[-1].split():
+            key, eq, val = part.partition("=")
+            if eq:
+                try:
+                    fields[key] = int(val)
+                except ValueError:
+                    fields[key] = val
+        ctrls[name] = fields
+    return ctrls
+
+
+def _apply_controls_linux(idx: int, settings: dict, power_line: bool = True):
+    """Fokus (& anti-flicker) lewat v4l2-ctl. Nama kontrol dibaca dari kamera (beda kernel beda nama)."""
+    dev = f"/dev/video{idx}"
+    names = _v4l2_controls(idx)
+    if names is None:
+        return None
     auto_name = next((n for n in ("focus_automatic_continuous", "focus_auto") if n in names), None)
 
     sets, info = [], []
-    autofocus = bool(getattr(config, 'CAMERA_AUTOFOCUS', True))
+    autofocus = settings["autofocus"]
     if auto_name:
         sets.append(f"{auto_name}={1 if autofocus else 0}")
         info.append("autofocus ON" if autofocus else "autofocus OFF")
-    focus = getattr(config, 'CAMERA_FOCUS', None)
+    focus = settings["focus"]
     if not autofocus and focus is not None and "focus_absolute" in names:
-        sets.append(f"focus_absolute={int(focus)}")   # Setelah autofocus mati, kalau tidak nilainya diabaikan
+        sets.append(f"focus_absolute={int(focus)}")   # Setelah autofocus mati, kalau tidak nilainya ditolak
         info.append(f"fokus manual {int(focus)}")
     hz = getattr(config, 'CAMERA_POWER_LINE_HZ', None)
-    if hz is not None and "power_line_frequency" in names:
+    if power_line and hz is not None and "power_line_frequency" in names:
         menu = {0: 0, 50: 1, 60: 2}.get(int(hz))
         if menu is not None:
             sets.append(f"power_line_frequency={menu}")
             info.append(f"anti-flicker {int(hz)} Hz" if hz else "anti-flicker mati")
 
-    # Satu kontrol per panggilan: urutan dijaga dan satu kontrol yang ditolak tidak membatalkan yang lain
+    # Satu kontrol per panggilan: satu perintah gabungan ditolak driver UVC ("Permission denied")
+    # karena focus_absolute diperiksa sebelum autofocus sempat dimatikan.
     failed = [s for s in sets if _v4l2_ctl("-d", dev, "-c", s) is None]
     if failed:
         print(f"[WARN] Pengaturan kamera ditolak driver: {', '.join(failed)}")
     return [i for s, i in zip(sets, info) if s not in failed]
 
 
-def _apply_controls_opencv(cap):
+def _apply_controls_opencv(cap, settings: dict):
     """Windows / tanpa v4l2-ctl: fokus lewat OpenCV (anti-flicker tidak tersedia di OpenCV)."""
     info = []
-    autofocus = bool(getattr(config, 'CAMERA_AUTOFOCUS', True))
+    autofocus = settings["autofocus"]
     if cap.set(cv2.CAP_PROP_AUTOFOCUS, 1 if autofocus else 0):
         info.append("autofocus ON" if autofocus else "autofocus OFF")
-    focus = getattr(config, 'CAMERA_FOCUS', None)
+    focus = settings["focus"]
     if not autofocus and focus is not None and cap.set(cv2.CAP_PROP_FOCUS, float(focus)):
         info.append(f"fokus manual {int(focus)}")
     return info
 
 
-def apply_camera_controls(cap, idx: int, backend: int):
-    """Terapkan CAMERA_AUTOFOCUS / CAMERA_FOCUS / CAMERA_POWER_LINE_HZ ke kamera yang baru dibuka."""
+def apply_camera_controls(cap, idx: int, backend: int, settings: dict = None, power_line: bool = True,
+                          quiet: bool = False):
+    """Terapkan fokus (load_focus_settings) & CAMERA_POWER_LINE_HZ ke kamera. Return daftar keterangan."""
+    settings = settings or load_focus_settings()
     info = None
     if backend == cv2.CAP_V4L2:
-        info = _apply_controls_linux(idx)
-        if info is None:
+        info = _apply_controls_linux(idx, settings, power_line)
+        if info is None and not quiet:
             print("[INFO] v4l2-ctl tidak ditemukan (sudo apt install v4l-utils): fokus diatur lewat OpenCV, "
                   "anti-flicker tidak diubah.")
     if info is None:
         try:
-            info = _apply_controls_opencv(cap)
+            info = _apply_controls_opencv(cap, settings)
         except cv2.error:
             info = []
-    if info:
+    if info and not quiet:
         print(f"[OK] Pengaturan kamera: {', '.join(info)}.")
+    return info
 
 
 def list_cameras(backend=None):
@@ -194,6 +253,11 @@ class CameraStream:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._busy_warned = False  # Peringatan "webcam terdeteksi tapi sibuk" cukup dicetak sekali
+        self.backend = None
+        # Permintaan dari dashboard, dikerjakan di thread kamera (cap.set / release tidak aman lintas thread)
+        self._reopen = threading.Event()
+        self._ctrl_lock = threading.Lock()
+        self._pending_ctrl = None  # (settings, threading.Event selesai, dict hasil)
 
         self._open()
         self._thread = threading.Thread(target=self._capture_loop, daemon=True)
@@ -303,6 +367,7 @@ class CameraStream:
         self.cap = cap
         self.index = idx
         self.name = name or f"index {idx}"
+        self.backend = backend
         self.resolution = (test_frame.shape[1], test_frame.shape[0])
         with self._lock:
             self._frame = test_frame
@@ -320,6 +385,16 @@ class CameraStream:
     def _capture_loop(self):
         failures = 0
         while not self._stop.is_set():
+            if self._reopen.is_set():
+                self._reopen.clear()
+                print("[INFO] Kamera dimuat ulang dari dashboard...")
+                if self.cap is not None:
+                    self.cap.release()
+                    self.cap = None
+                failures = 0
+                self._open()
+                continue
+            self._run_pending_ctrl()
             if not self.is_opened:
                 time.sleep(2.0)
                 if not self._stop.is_set():
@@ -343,6 +418,65 @@ class CameraStream:
                 self._frame_time = time.time()
             if self.on_frame:
                 self.on_frame(frame)
+
+    def _run_pending_ctrl(self):
+        with self._ctrl_lock:
+            pending, self._pending_ctrl = self._pending_ctrl, None
+        if pending is None:
+            return
+        settings, done, result = pending
+        try:
+            if self.is_opened:
+                result["applied"] = apply_camera_controls(self.cap, self.index, self.backend, settings,
+                                                          power_line=False, quiet=True)
+        finally:
+            done.set()
+
+    def request_reopen(self):
+        """Lepas & buka ulang webcam (tombol Refresh Kamera di dashboard)."""
+        self._reopen.set()
+
+    def set_focus(self, autofocus: bool, focus=None, timeout: float = 4.0) -> dict:
+        """Ubah fokus dari dashboard: disimpan ke camera_settings.json lalu diterapkan ke kamera."""
+        settings = load_focus_settings()
+        settings["autofocus"] = bool(autofocus)
+        if focus is not None:
+            lo, hi, _ = self.focus_range()
+            settings["focus"] = max(lo, min(hi, int(focus)))
+        save_focus_settings(settings)
+        done, result = threading.Event(), {}
+        with self._ctrl_lock:
+            self._pending_ctrl = (settings, done, result)
+        done.wait(timeout)  # Kamera belum terbuka: pengaturan tetap tersimpan & diterapkan saat terbuka
+        return self.focus_info()
+
+    def focus_range(self):
+        """(min, max, step) fokus manual dari kamera (Linux), atau FOCUS_RANGE_DEFAULT."""
+        if self.backend == cv2.CAP_V4L2 and self.index is not None:
+            f = (_v4l2_controls(self.index) or {}).get("focus_absolute")
+            if f and "min" in f and "max" in f:
+                return f["min"], f["max"], f.get("step", 1) or 1
+        return FOCUS_RANGE_DEFAULT
+
+    def focus_info(self) -> dict:
+        """Kondisi kamera & fokus untuk dashboard (GET /api/camera)."""
+        settings = load_focus_settings()
+        info = {"opened": self.is_opened, "name": self.name, "autofocus": settings["autofocus"],
+                "focus": settings["focus"], "supported": True}
+        lo, hi, step = FOCUS_RANGE_DEFAULT
+        if self.backend == cv2.CAP_V4L2 and self.index is not None:
+            ctrls = _v4l2_controls(self.index)
+            if ctrls is not None:
+                f = ctrls.get("focus_absolute")
+                info["supported"] = bool(f)
+                if f:
+                    lo, hi, step = f.get("min", lo), f.get("max", hi), f.get("step", step) or 1
+                    if info["focus"] is None:
+                        info["focus"] = f.get("value")
+        info.update({"min": lo, "max": hi, "step": step})
+        if info["focus"] is None:
+            info["focus"] = (lo + hi) // 2
+        return info
 
     def read(self):
         """Ambil frame terbaru (tanpa menunggu). Return None jika belum ada frame."""

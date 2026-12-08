@@ -98,6 +98,7 @@ class SmartParkingExitGate:
         self.camera = CameraStream(
             on_frame=self.stream_server.update_frame if self.stream_server else None
         )
+        self.db.camera = self.camera   # API /api/camera (fokus & refresh kamera dari dashboard)
 
         if config.SAVE_RESULTS:
             os.makedirs(config.OUTPUT_DIR, exist_ok=True)

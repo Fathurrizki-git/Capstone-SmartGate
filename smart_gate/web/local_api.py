@@ -18,6 +18,9 @@ Endpoint (semua kecuali /api/login wajib header  Authorization: Bearer <token>):
   GET  /api/system/status                                 -> kondisi gerbang saat ini untuk halaman HMI
                                                              (sensor, palang, LCD, tahap proses, koneksi)
   POST /api/system/command   {command, reason?, plate?}   -> perintah HMI: OPEN_GATE / CAPTURE / BEEP / BUZZER_ON / BUZZER_OFF
+  GET  /api/camera                                        -> {camera: {opened, name, autofocus, focus, min, max, step, supported}}
+  POST /api/camera/focus     {autofocus, focus?}          -> ubah fokus (disimpan ke camera_settings.json)
+  POST /api/camera/refresh                                -> lepas & buka ulang webcam
 """
 
 import json
@@ -133,7 +136,8 @@ def handle(handler, method: str, path: str, db):
         if method == "GET" and path == "/api/vehicles":
             return send_json(handler, 200, {"vehicles": [_vehicle_out(r) for r in db.list_vehicles()]})
         # Role USER hanya monitoring: ubah/hapus kendaraan, buka palang & perintah HMI khusus ADMIN
-        if method == "POST" and path in ("/api/vehicles", "/api/vehicles/delete", "/api/gate/open", "/api/system/command") \
+        if method == "POST" and path in ("/api/vehicles", "/api/vehicles/delete", "/api/gate/open", "/api/system/command",
+                                         "/api/camera/focus", "/api/camera/refresh") \
                 and str(user.get("role") or "").upper() != "ADMIN":
             return send_json(handler, 403, {"error": "Akses ditolak: fitur ini hanya untuk akun ADMIN."})
         if method == "POST" and path == "/api/vehicles":
@@ -166,6 +170,29 @@ def handle(handler, method: str, path: str, db):
             else:
                 db.send_command(command, user["name"])
             return send_json(handler, 200, {"ok": True, "command": command})
+
+        if path.startswith("/api/camera"):
+            camera = getattr(db, "camera", None)
+            if camera is None:
+                return send_json(handler, 503, {"error": "Kamera belum siap (main.py belum selesai dimulai)."})
+            if method == "GET" and path == "/api/camera":
+                return send_json(handler, 200, {"camera": camera.focus_info()})
+            if method == "POST" and path == "/api/camera/focus":
+                body = _read_json(handler)
+                autofocus = body.get("autofocus")
+                if not isinstance(autofocus, bool):
+                    raise ValueError("autofocus harus true/false.")
+                focus = body.get("focus")
+                if focus is not None and (isinstance(focus, bool) or not isinstance(focus, (int, float))):
+                    raise ValueError("focus harus berupa angka.")
+                info = camera.set_focus(autofocus, focus)
+                mode = "autofocus" if autofocus else f"fokus manual {info['focus']}"
+                print(f"  [KAMERA] {user['name']} mengubah fokus kamera: {mode}.")
+                return send_json(handler, 200, {"camera": info})
+            if method == "POST" and path == "/api/camera/refresh":
+                camera.request_reopen()
+                print(f"  [KAMERA] {user['name']} memuat ulang kamera dari dashboard.")
+                return send_json(handler, 200, {"ok": True})
 
         return send_json(handler, 404, {"error": "Endpoint tidak ditemukan."})
 
