@@ -95,15 +95,12 @@ UNREG_SESSION_TIMEOUT = 30.0 # Hitungan direset jika tidak ada pindaian selama i
 # Sumber data utama gerbang: tetap berfungsi tanpa internet. Buat database & user-nya: python scripts/setup_local_db.py
 LOCAL_DB_URL = "postgresql://smart_gate:smartgate123@localhost:5432/smart_gate"
 SYNC_INTERVAL = 10           # Interval sinkronisasi database lokal <-> Supabase (detik)
-GATE_COMMAND_MAX_AGE = 60    # Perintah buka gerbang dari Netlify yang lebih tua dari ini diabaikan (detik)
 
 # ── Halaman HMI (status gerbang real-time) ─────────
-# Lokal: GET /api/system/status. Netlify: dikirim ke tabel Supabase system_status (supabase/migration_sync.sql bag. 6)
-GATE_ID = "EXIT-1"           # ID baris system_status (nanti gerbang masuk memakai ID lain)
-STATUS_PUSH_INTERVAL = 1.0   # Cek perubahan status & kirim ke Supabase bila berubah (detik)
-STATUS_HEARTBEAT = 5.0       # Kirim ulang walau tidak berubah, tanda Mini PC masih hidup (detik)
+# Dibaca dashboard lewat GET /api/system/status (API lokal Mini PC)
+GATE_ID = "EXIT-1"           # ID gerbang di snapshot status (nanti gerbang masuk memakai ID lain)
 
-# ── Database Cloud (Supabase) — Salinan untuk Netlify & Registrasi Mandiri ──
+# ── Database Cloud (Supabase) — Salinan Cloud & Registrasi Mandiri (/register) ──
 # Dapatkan dari: Supabase Dashboard -> Project Settings -> API
 SUPABASE_URL = "https://endnfikkzdixablcpamy.supabase.co"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVuZG5maWtremRpeGFibGNwYW15Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5ODMzNzMsImV4cCI6MjEwNzU1OTM3M30.4AcnOGYLdHVIPDsQlt2bILxOJ2nswr8OPpgfnDCFqN0"

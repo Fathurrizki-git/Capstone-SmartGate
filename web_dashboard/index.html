@@ -8,7 +8,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="supabase_config.js"></script>
 <style>
 /* ==========================================================
    DESIGN TOKENS (diambil dari *_StyleGuide.css)
@@ -780,7 +779,7 @@ body.role-limited .hmi-hit{display:none}
         </div>
       </div>
       <div class="tb-right">
-        <label class="chip switch" id="live-chip" title="Sinkronisasi Real-Time Supabase">
+        <label class="chip switch" id="live-chip" title="Pembaruan data real-time dari Mini PC">
           <span class="live-dot"></span><span>Live</span>
           <input type="checkbox" id="live-toggle"><span class="track"></span>
         </label>
@@ -958,7 +957,7 @@ body.role-limited .hmi-hit{display:none}
         <div class="card-head">
           <div>
             <div class="card-title">Daftar Kendaraan &amp; Kartu RFID Civitas</div>
-            <div class="card-sub">Sinkronisasi real-time dengan database Supabase dan PostgreSQL</div>
+            <div class="card-sub">Data real-time dari database PostgreSQL Mini PC (tersinkron ke Supabase)</div>
           </div>
           <button type="button" class="btn btn-ghost" id="rv-refresh">Segarkan Data</button>
         </div>
@@ -1078,8 +1077,7 @@ body.role-limited .hmi-hit{display:none}
 
     <!-- ================= HMI =================
          Satu panel: ilustrasi gerbang keluar (tampak samping) + status + kontrol.
-         Sumber data: dashboard lokal (:5050) -> /api/system/status (real-time),
-         Netlify -> tabel Supabase system_status (dikirim sync_worker.py, jeda ±1-3 detik). -->
+         Sumber data: /api/system/status (API lokal Mini PC, real-time). -->
     <section class="view" data-view="hmi" hidden>
       <div class="card hmi-panel">
         <div class="hmi-top">
@@ -1539,13 +1537,13 @@ body.role-limited .hmi-hit{display:none}
   }
 
   /* =========================================================
-     DATA (100% dari Supabase vehicle_logs — tanpa data dummy)
+     DATA (100% dari API lokal Mini PC /api/logs — tanpa data dummy)
      ========================================================= */
   var CATEGORIES = ['STUDENT', 'LECTURER', 'ACADEMIC COMMUNITY', 'OTHERS'];
   var CAT_COLORS = { 'STUDENT': '#0075ff', 'LECTURER': '#2cd9ff', 'ACADEMIC COMMUNITY': '#01b574', 'OTHERS': '#ffb547' };
 
   var state = {
-    logs: [],               // terbaru di index 0 (hasil query Supabase)
+    logs: [],               // terbaru di index 0 (hasil /api/logs)
     vehicles: [],           // daftar kendaraan terdaftar di registered_vehicles
     alerts: [],             // diturunkan dari logs (lihat buildAlerts)
     range: '1d',
@@ -1558,7 +1556,7 @@ body.role-limited .hmi-hit{display:none}
     alertFilter: 'all',
     route: null,
     newIds: {},
-    loaded: false           // true setelah load pertama dari Supabase
+    loaded: false           // true setelah load pertama dari API lokal
   };
 
   // Status baca/hapus notifikasi disimpan di browser (localStorage), kunci = client_uuid log.
@@ -1643,16 +1641,11 @@ body.role-limited .hmi-hit{display:none}
 
   /* =========================================================
      SUMBER DATA
-     - Dibuka dari server Mini PC (lokal :5050, atau domain Cloudflare Tunnel di GATE_HOSTS
-       yang diteruskan nginx Mini PC ke :5050): API lokal -> PostgreSQL Mini PC,
-       tetap berfungsi tanpa internet (khusus akses lokal).
-     - Dibuka dari Netlify: langsung ke Supabase Cloud.
+     Dashboard selalu disajikan oleh Mini PC: langsung dari server Python (:5050) atau lewat
+     nginx (port 80 / domain Cloudflare Tunnel, proxy /api, /video_feed, /capture, /status ke :5050).
+     Semua data lewat API lokal (same-origin) -> PostgreSQL Mini PC; tetap jalan tanpa internet
+     bila dibuka dari jaringan lokal. Supabase hanya dipakai register.html & sinkronisasi Python.
      ========================================================= */
-  // Domain yang disajikan nginx Mini PC (proxy /api, /video_feed, /capture, /status ke :5050).
-  var GATE_HOSTS = ['gateftuntirta.biz.id'];
-  var SERVED_BY_GATE = location.port === '5050' || GATE_HOSTS.indexOf(location.hostname) !== -1;
-  var USE_LOCAL_API = SERVED_BY_GATE;
-
   async function localApi(path, body) {
     var u = currentUser();
     var headers = { 'Content-Type': 'application/json' };
@@ -1676,46 +1669,18 @@ body.role-limited .hmi-hit{display:none}
   }
 
   /* =========================================================
-     AUTH (API Lokal Mini PC / Supabase Cloud Database)
+     AUTH (API Lokal Mini PC)
      ========================================================= */
   var AUTH_KEY = 'spg_auth';
   async function verifyUser(email, pass) {
     var cleanEmail = (email || '').trim().toLowerCase();
-    if (USE_LOCAL_API) {
-      try {
-        var r = await localApi('/api/login', { email: cleanEmail, password: pass });
-        return { email: r.user.email, name: r.user.name, role: r.user.role, token: r.token };
-      } catch (err) {
-        if (/password salah/i.test(err.message)) return null;
-        throw err;
-      }
+    try {
+      var r = await localApi('/api/login', { email: cleanEmail, password: pass });
+      return { email: r.user.email, name: r.user.name, role: r.user.role, token: r.token };
+    } catch (err) {
+      if (/password salah/i.test(err.message)) return null;
+      throw err;
     }
-
-    // Dashboard Netlify: autentikasi langsung ke tabel users di Supabase Cloud Database
-    var cfg = window.SUPABASE_CONFIG || {};
-    if (!cfg.url || !cfg.anonKey || cfg.url.includes('YOUR_PROJECT_ID')) {
-      throw new Error('Konfigurasi database Supabase belum terhubung.');
-    }
-
-    var base = cfg.url.replace(/\/+$/, '');
-    var res = await fetch(base + '/rest/v1/users?email=ilike.' + encodeURIComponent(cleanEmail) + '&password=eq.' + encodeURIComponent(pass) + '&select=*', {
-      headers: {
-        'apikey': cfg.anonKey,
-        'Authorization': 'Bearer ' + cfg.anonKey
-      }
-    });
-
-    if (res.ok) {
-      var rows = await res.json();
-      if (rows && rows.length > 0) {
-        return {
-          email: rows[0].email,
-          name: rows[0].name,
-          role: normRole(rows[0].role)
-        };
-      }
-    }
-    return null;
   }
   function safeGet(store) { try { return store.getItem(AUTH_KEY); } catch (e) { return null; } }
   function getAuth() {
@@ -2155,18 +2120,8 @@ body.role-limited .hmi-hit{display:none}
   var trendCache = { key: null, times: [], at: 0, loading: false };
   async function fetchTrendTimes(since, until) {
     var s = encodeURIComponent(since.toISOString()), u = encodeURIComponent(until.toISOString());
-    if (USE_LOCAL_API) {
-      var r = await localApi('/api/logs/trend?since=' + s + '&until=' + u);
-      return (r.times || []).map(function (t) { return new Date(t).getTime(); });
-    }
-    var all = [];
-    for (var off = 0; off < 20000; off += 1000) {
-      var rows = await fetchRows(null, 'vehicle_logs?select=created_at&direction=neq.IN&status=neq.RFID%20TIMEOUT&created_at=gte.' + s + '&created_at=lt.' + u + '&order=created_at.asc&limit=1000&offset=' + off, null);
-      if (!rows) return null;
-      all = all.concat(rows);
-      if (rows.length < 1000) break;
-    }
-    return all.map(function (r) { return new Date(r.created_at).getTime(); });
+    var r = await localApi('/api/logs/trend?since=' + s + '&until=' + u);
+    return (r.times || []).map(function (t) { return new Date(t).getTime(); });
   }
   function ensureTrendData(p, key) {
     // Periode yang masih berjalan di-refresh tiap 15 dtk; periode lampau cukup sekali
@@ -2558,14 +2513,9 @@ body.role-limited .hmi-hit{display:none}
 
   /* =========================================================
      HMI
-     - Lokal (:5050): GET /api/system/status tiap 0,5 dtk (real-time, tanpa internet).
-     - Netlify: tabel Supabase system_status tiap 1,5 dtk (dikirim sync_worker.py).
-       Mini PC dianggap offline bila kolom seq tidak berubah > HMI_STALE_MS (jam browser,
-       Mini PC mengirim heartbeat tiap STATUS_HEARTBEAT = 5 dtk) atau state.shutdown = true.
-     - Perintah: lokal -> POST /api/system/command; Netlify -> tabel gate_commands (kolom command).
+     - Status: GET /api/system/status tiap 0,5 dtk (real-time). Gagal (main.py mati -> 502) = Offline.
+     - Perintah: POST /api/system/command.
      ========================================================= */
-  var HMI_GATE_ID = 'EXIT-1';   // = config.GATE_ID
-  var HMI_STALE_MS = 15000;
   var HMI_STEPS = [
     ['STANDBY', 'Siaga, menunggu kendaraan'],
     ['CAPTURE', 'Foto & baca plat nomor'],
@@ -2581,41 +2531,22 @@ body.role-limited .hmi-hit{display:none}
     RFID_TIMEOUT: 'RFID tidak di-tap', NO_PLATE: 'Plat tidak terbaca', OCR_ERROR: 'OCR gagal', RESCAN: 'Pindai ulang'
   };
   var HMI_COMMAND_LABEL = { CAPTURE: 'capture plat', BEEP: 'tes buzzer', BUZZER_ON: 'nyalakan buzzer', BUZZER_OFF: 'matikan buzzer' };
-  var hmi = { timer: null, busy: false, state: null, online: false, error: null, missingTable: false, seq: null, seqAt: 0, rfidCount: null, rfidUntil: 0, uidUntil: 0, buzzPending: null };
+  var hmi = { timer: null, busy: false, state: null, online: false, error: null, rfidCount: null, rfidUntil: 0, uidUntil: 0, buzzPending: null };
   var HMI_UID_SHOW_MS = 10000;    // lama UID hasil scan tampil sebagai status RFID
   var HMI_RFID_FLASH_MS = 2500;   // lama animasi "UID terbaca" (sama dengan RFID_FLASH_SECONDS di system_status.py)
 
   async function fetchHmiStatus() {
-    if (USE_LOCAL_API) return { state: await localApi('/api/system/status'), fresh: true };
-    var cfg = window.SUPABASE_CONFIG || {};
-    if (!cfg.url || !cfg.anonKey || cfg.url.includes('YOUR_PROJECT_ID')) throw new Error('Konfigurasi Supabase belum disetel');
-    var res = await fetch(cfg.url.replace(/\/+$/, '') + '/rest/v1/system_status?gate_id=eq.' + encodeURIComponent(HMI_GATE_ID) +
-      '&select=seq,state,updated_at', {
-      headers: { 'apikey': cfg.anonKey, 'Authorization': 'Bearer ' + cfg.anonKey },
-      cache: 'no-store'
-    });
-    hmi.missingTable = res.status === 404 || res.status === 400;
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    var rows = await res.json();
-    if (!rows.length) return { state: null, fresh: false, empty: true };
-    var row = rows[0], now = Date.now();
-    if (hmi.seq !== row.seq) {
-      // Baca pertama: umur diperkirakan dari updated_at (jam server); selanjutnya dari perubahan seq (jam browser)
-      var age = hmi.seq === null ? now - new Date(row.updated_at).getTime() : 0;
-      hmi.seq = row.seq;
-      hmi.seqAt = now - Math.max(0, age || 0);
-    }
-    return { state: row.state, fresh: now - hmi.seqAt < HMI_STALE_MS && !(row.state && row.state.shutdown) };
+    return localApi('/api/system/status');
   }
 
   async function hmiTick() {
     if (hmiSim.on || hmi.busy || state.route !== 'hmi') return;
     hmi.busy = true;
     try {
-      var r = await fetchHmiStatus();
-      if (r.state) hmi.state = r.state;
-      hmi.online = !!r.state && r.fresh;
-      hmi.error = r.empty ? 'EMPTY' : null;
+      var st = await fetchHmiStatus();
+      if (st) hmi.state = st;
+      hmi.online = !!st;
+      hmi.error = st ? null : 'EMPTY';
     } catch (err) {
       hmi.online = false;
       hmi.error = err.message || String(err);
@@ -2627,7 +2558,7 @@ body.role-limited .hmi-hit{display:none}
   function startHmiPoll() {
     if (hmi.timer) return;
     hmiTick();
-    hmi.timer = setInterval(hmiTick, USE_LOCAL_API ? 500 : 1500);
+    hmi.timer = setInterval(hmiTick, 500);
   }
   function stopHmiPoll() { clearInterval(hmi.timer); hmi.timer = null; }
   // Dipanggil juga oleh renderCurrent() tiap tick Live, jadi harus idempoten
@@ -2647,10 +2578,8 @@ body.role-limited .hmi-hit{display:none}
 
     var msg = '';
     if (sim) msg = 'Mode simulasi aktif. Sensor, kartu, dan palang di bawah hanya tiruan untuk mengecek tampilan & animasi. Tidak ada perintah yang dikirim ke gerbang.';
-    else if (hmi.missingTable) msg = 'Tabel system_status belum dibuat di Supabase. Jalankan bagian 6 supabase/migration_sync.sql di SQL Editor Supabase.';
     else if (hmi.error === 'EMPTY') msg = '';   // Belum ada data dari Mini PC: tanpa peringatan
-    else if (!on && has) msg = s.shutdown ? 'Program gerbang di Mini PC dihentikan. Tampilan di bawah adalah kondisi terakhir.'
-      : 'Mini PC tidak mengirim data. Tampilan di bawah adalah kondisi terakhir yang diketahui, bukan kondisi saat ini.';
+    else if (!on && has) msg = 'Program gerbang di Mini PC tidak menjawab. Tampilan di bawah adalah kondisi terakhir yang diketahui, bukan kondisi saat ini.';
     else if (!on) msg = 'Tidak dapat terhubung ke Mini PC' + (hmi.error ? ' (' + hmi.error + ')' : '') + '.';
     var banner = $('#hmi-banner');
     banner.hidden = !msg;
@@ -2683,7 +2612,7 @@ body.role-limited .hmi-hit{display:none}
     hmiText('hmi-btn-txt', btn ? 'DITEKAN' : 'MANUAL');
     var stage = s.stage || 'STANDBY';
     var waitRfid = has && stage === 'WAIT_RFID';
-    // UID terbaca: rfid.count naik tiap tap (agar tap tidak terlewat walau polling Netlify 1,5 dtk)
+    // UID terbaca: rfid.count naik tiap tap (agar tap tidak terlewat di antara dua polling)
     var rf = s.rfid || {};
     if (has && rf.count != null) {
       if (hmi.rfidCount != null && rf.count > hmi.rfidCount) {
@@ -2759,20 +2688,7 @@ body.role-limited .hmi-hit{display:none}
   // Perintah HMI selain buka palang (buka palang memakai modal konfirmasi & sendGateOpen yang sudah ada)
   async function sendHmiCommand(command) {
     if (!isAdmin()) throw new Error('Kontrol gerbang hanya untuk akun ADMIN.');
-    if (USE_LOCAL_API) return localApi('/api/system/command', { command: command });
-    var cfg = window.SUPABASE_CONFIG || {};
-    if (!cfg.url || !cfg.anonKey || cfg.url.includes('YOUR_PROJECT_ID')) throw new Error('Konfigurasi Supabase belum disetel.');
-    var user = currentUser() || { name: 'Admin' };
-    var res = await fetch(cfg.url.replace(/\/+$/, '') + '/rest/v1/gate_commands', {
-      method: 'POST',
-      headers: {
-        'apikey': cfg.anonKey,
-        'Authorization': 'Bearer ' + cfg.anonKey,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ command: command, status: 'PENDING', operator_name: user.name, reason: 'HMI: ' + command })
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return localApi('/api/system/command', { command: command });
   }
 
   // Pop-up kontrol palang & panel box: buka palang manual (lewat modal konfirmasi) & buzzer
@@ -2859,7 +2775,7 @@ body.role-limited .hmi-hit{display:none}
 
   function simNewState() {
     return {
-      gate_id: HMI_GATE_ID, stage: 'STANDBY', stage_detail: '',
+      gate_id: 'EXIT-1', stage: 'STANDBY', stage_detail: '',
       esp32: { connected: true, port: 'TIRUAN' },
       sensors: { ir1: false, ir2: false, button: false },
       gate: { open: false, angle: SIM_CLOSE, open_angle: SIM_OPEN, close_angle: SIM_CLOSE },
@@ -3169,14 +3085,10 @@ body.role-limited .hmi-hit{display:none}
   var streamActive = false, streamNextTimer = null, streamCheckTimer = null, currentStreamBase = null;
 
   function getCamStreamURL() {
-    // Dashboard dibuka dari server Mini PC (:5050 atau domain tunnel via nginx): selalu pakai server yang sama.
-    if (SERVED_BY_GATE) {
-      return location.origin + '/video_feed';
-    }
-    // Halaman HTTPS (Netlify) tidak bisa memutar stream HTTP lokal (diblokir browser / mixed content).
-    if (location.protocol === 'https:') return '';
-    var host = location.hostname || 'localhost';
-    return 'http://' + host + ':5050/video_feed';
+    // Dashboard selalu disajikan Mini PC (:5050 atau nginx/domain tunnel): kamera dari server yang sama.
+    // Dibuka sebagai file (file://) = tidak ada server, live kamera tidak tersedia.
+    if (location.protocol === 'file:') return '';
+    return location.origin + '/video_feed';
   }
 
   function setCamIndicator(isLive) {
@@ -3341,7 +3253,7 @@ body.role-limited .hmi-hit{display:none}
       setCamIndicator(false);
       setCamToggle(false);
       if ($('#cam-status')) {
-        $('#cam-status').innerHTML = '<span class="live-dot" style="background:var(--graygray-400)"></span>Live kamera hanya di dashboard lokal (http://IP-Mini-PC:5050)';
+        $('#cam-status').innerHTML = '<span class="live-dot" style="background:var(--graygray-400)"></span>Live kamera hanya tersedia bila dashboard dibuka dari Mini PC';
       }
       return;
     }
@@ -3407,7 +3319,7 @@ body.role-limited .hmi-hit{display:none}
   /* =========================================================
      HASIL SNAPSHOT SISTEM (citra capture + deteksi plat dari server Python: /capture & /capture/info)
      Kotak kiri = citra snapshot; kanan = plat, akurasi OCR, pemilik, tanggal, waktu.
-     Selama belum ada snapshot (server mati / Netlify / baru restart), data kanan diisi dari log terakhir.
+     Selama belum ada snapshot (server mati / baru restart), data kanan diisi dari log terakhir.
      ========================================================= */
   var CAPTURE_STATUS = {
     DETECTED:      { label: 'PLAT TERDETEKSI',   color: 'var(--cyan)' },
@@ -3550,26 +3462,17 @@ body.role-limited .hmi-hit{display:none}
   }
 
   /* =========================================================
-     LIVE SUPABASE LOGS & REAL-TIME SYNC
+     LIVE LOGS (API LOKAL MINI PC)
      ========================================================= */
   var liveTimer = null;
-  // Ambil baris tabel dari API lokal (Mini PC) atau Supabase (Netlify). Return null jika gagal.
-  async function fetchRows(localPath, supabasePath, localKey) {
-    if (USE_LOCAL_API) return (await localApi(localPath))[localKey];
-    var cfg = window.SUPABASE_CONFIG || {};
-    if (!cfg.url || !cfg.anonKey || cfg.url.includes('YOUR_PROJECT_ID')) return null;
-    var res = await fetch(cfg.url.replace(/\/+$/, '') + '/rest/v1/' + supabasePath, {
-      headers: {
-        'apikey': cfg.anonKey,
-        'Authorization': 'Bearer ' + cfg.anonKey
-      }
-    });
-    return res.ok ? await res.json() : null;
+  // Ambil baris tabel dari API lokal Mini PC (melempar error bila gagal).
+  async function fetchRows(path, key) {
+    return (await localApi(path))[key];
   }
 
   async function loadLogs() {
     try {
-      var rows = await fetchRows('/api/logs?limit=150', 'vehicle_logs?select=*&order=created_at.desc&limit=150', 'logs');
+      var rows = await fetchRows('/api/logs?limit=150', 'logs');
       if (rows) {
         var prevFirstId = state.logs && state.logs[0] ? state.logs[0].id : null;
         state.logs = (rows || []).map(function (r) {
@@ -3618,7 +3521,7 @@ body.role-limited .hmi-hit{display:none}
 
   async function loadVehicles() {
     try {
-      var rows = await fetchRows('/api/vehicles', 'registered_vehicles?select=*&order=id.desc&limit=500', 'vehicles');
+      var rows = await fetchRows('/api/vehicles', 'vehicles');
       if (rows) {
         // Normalisasi + hasRfid (sama dengan clean_rfid() Python: NONE/NULL/PENDING/-/WAITING = kosong)
         var EMPTY_RFID = { '': 1, 'NONE': 1, 'NULL': 1, 'PENDING': 1, '-': 1, 'WAITING': 1 };
@@ -3722,25 +3625,7 @@ body.role-limited .hmi-hit{display:none}
   // Kirim perintah buka palang. Log dicatat Mini PC saat palang benar-benar terbuka (tidak ditulis dashboard).
   async function sendGateOpen(reason, plate) {
     if (!isAdmin()) throw new Error('Buka palang hanya untuk akun ADMIN.');
-    if (USE_LOCAL_API) return localApi('/api/gate/open', { reason: reason, plate: plate }); // Langsung, tanpa internet
-    var cfg = window.SUPABASE_CONFIG || {};
-    if (!cfg.url || !cfg.anonKey || cfg.url.includes('YOUR_PROJECT_ID')) throw new Error('Konfigurasi Supabase belum disetel.');
-    var user = currentUser() || { name: 'Admin' };
-    var res = await fetch(cfg.url.replace(/\/+$/, '') + '/rest/v1/gate_commands', {
-      method: 'POST',
-      headers: {
-        'apikey': cfg.anonKey,
-        'Authorization': 'Bearer ' + cfg.anonKey,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        command: 'OPEN_GATE',
-        status: 'PENDING',
-        operator_name: user.name,
-        reason: reason + (plate ? (' [' + plate + ']') : '')
-      })
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return localApi('/api/gate/open', { reason: reason, plate: plate }); // Langsung ke Mini PC
   }
 
   async function executeRemoteGateOpen() {
@@ -3914,12 +3799,8 @@ body.role-limited .hmi-hit{display:none}
     btn.textContent = 'Menyimpan ke Database...';
 
     try {
-      if (USE_LOCAL_API) {
-        // Disimpan di database lokal Mini PC, dikirim ke Supabase oleh sinkronisasi background
-        await localApi('/api/vehicles', Object.assign({ id: editId || null }, payload));
-      } else {
-        await saveVehicleSupabase(payload, editId);
-      }
+      // Disimpan di database lokal Mini PC, dikirim ke Supabase oleh sinkronisasi background
+      await localApi('/api/vehicles', Object.assign({ id: editId || null }, payload));
 
       if (shouldOpenGate) {
         await sendGateOpen('Quick-Register On-The-Spot', plate);
@@ -3953,45 +3834,6 @@ body.role-limited .hmi-hit{display:none}
       btn.disabled = false;
       btn.textContent = origText;
     }
-  }
-
-  // Dashboard Netlify: simpan kendaraan langsung ke Supabase (cek bentrok RFID & plat dulu)
-  async function saveVehicleSupabase(payload, editId) {
-    var cfg = window.SUPABASE_CONFIG || {};
-    if (!cfg.url || !cfg.anonKey || cfg.url.includes('YOUR_PROJECT_ID')) throw new Error('Konfigurasi Supabase belum disetel.');
-    var base = cfg.url.replace(/\/+$/, '');
-    var headers = {
-      'apikey': cfg.anonKey,
-      'Authorization': 'Bearer ' + cfg.anonKey,
-      'Content-Type': 'application/json',
-      'Prefer': 'return=representation'
-    };
-
-    // Cek apakah RFID sudah dipakai plat lain
-    if (payload.rfid_uid) {
-      var rfidCheckRes = await fetch(base + '/rest/v1/registered_vehicles?rfid_uid=eq.' + encodeURIComponent(payload.rfid_uid) + '&select=id,plate,owner', { headers: headers });
-      if (rfidCheckRes.ok) {
-        var conflict = ((await rfidCheckRes.json()) || []).find(function (r) {
-          return r.plate !== payload.plate && String(r.id) !== String(editId);
-        });
-        if (conflict) throw new Error('Kartu RFID ' + payload.rfid_uid + ' sudah terdaftar pada plat ' + conflict.plate + ' (' + conflict.owner + ').');
-      }
-    }
-
-    // Cek apakah plat nomor sudah ada (jika bukan mode edit)
-    var targetId = editId;
-    if (!targetId) {
-      var plateCheckRes = await fetch(base + '/rest/v1/registered_vehicles?plate=eq.' + encodeURIComponent(payload.plate) + '&select=id', { headers: headers });
-      if (plateCheckRes.ok) {
-        var plateRows = await plateCheckRes.json();
-        if (plateRows && plateRows.length > 0) targetId = plateRows[0].id;
-      }
-    }
-
-    var saveRes = targetId
-      ? await fetch(base + '/rest/v1/registered_vehicles?id=eq.' + encodeURIComponent(targetId), { method: 'PATCH', headers: headers, body: JSON.stringify(payload) })
-      : await fetch(base + '/rest/v1/registered_vehicles', { method: 'POST', headers: headers, body: JSON.stringify(payload) });
-    if (!saveRes.ok) throw new Error('Gagal menyimpan (' + saveRes.status + '): ' + (await saveRes.text()));
   }
 
   // Popup konfirmasi logout
@@ -4043,20 +3885,7 @@ body.role-limited .hmi-hit{display:none}
   async function deleteRegisteredVehicle(id, plate) {
     if (!id) return;
     try {
-      if (USE_LOCAL_API) {
-        await localApi('/api/vehicles/delete', { id: id });
-      } else {
-        var cfg = window.SUPABASE_CONFIG || {};
-        if (!cfg.url || !cfg.anonKey) return;
-        var res = await fetch(cfg.url.replace(/\/+$/, '') + '/rest/v1/registered_vehicles?id=eq.' + encodeURIComponent(id), {
-          method: 'DELETE',
-          headers: {
-            'apikey': cfg.anonKey,
-            'Authorization': 'Bearer ' + cfg.anonKey
-          }
-        });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-      }
+      await localApi('/api/vehicles/delete', { id: id });
       toast('Kendaraan ' + plate + ' berhasil dihapus.', 'info');
       await loadVehicles();
     } catch (err) {
@@ -4124,7 +3953,7 @@ body.role-limited .hmi-hit{display:none}
     $('#confirm-logout-proceed').addEventListener('click', function () {
       closeLogoutModal();
       setLive(false);
-      if (USE_LOCAL_API) localApi('/api/logout', {}).catch(function () { });
+      localApi('/api/logout', {}).catch(function () { });
       clearAuth();
       var t = $('#toasts'); if (t) t.innerHTML = '';
       navigate('login');

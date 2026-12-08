@@ -63,10 +63,9 @@ class SmartParkingExitGate:
         self.db = GateDatabase()
         self.api = create_alpr()   # config.ALPR_ENGINE: LOCAL (ONNX di Mini PC) / CLOUD (Plate Recognizer)
 
-        # Status gerbang untuk halaman HMI (API lokal /api/system/status & tabel Supabase system_status)
+        # Status gerbang untuk halaman HMI (API lokal /api/system/status)
         self.status = SystemStatus(self.hw, self.db)
         self.db.status_provider = self.status.snapshot
-        self.db.sync.status_provider = self.status.snapshot
         self.remote_trigger = None   # Nama operator jika capture dipicu dari HMI web
 
         # 3. Inisialisasi Live Web Stream Server (Port 5050)
@@ -375,12 +374,11 @@ class SmartParkingExitGate:
 
     def handle_web_remote_override(self, cmd_info: dict):
         """
-        Buka gerbang keluar via Web Dashboard Petugas (lokal :5050 langsung, atau Netlify via Supabase).
+        Buka gerbang keluar via Web Dashboard Petugas (API lokal: :5050 atau domain Cloudflare Tunnel).
         Log hanya dicatat di sini (saat palang benar-benar dibuka), bukan oleh dashboard.
         """
         operator = cmd_info.get("operator_name") or "Petugas Web"
-        source = "DASHBOARD LOKAL" if cmd_info.get("source") == "LOCAL" else "NETLIFY"
-        print(f"\n>>> [REMOTE WEB KELUAR] Perintah buka palang diterima dari {source} oleh: {operator}!")
+        print(f"\n>>> [REMOTE WEB KELUAR] Perintah buka palang diterima dari DASHBOARD oleh: {operator}!")
         self.hw.lcd.display(
             "** REMOTE BUKA WEB *",
             f"PETUGAS: {operator[:11]}",
@@ -389,11 +387,8 @@ class SmartParkingExitGate:
         )
         self.hw.open_gate()
 
-        # Plat target: dari dashboard lokal (field plate) atau dari Netlify (format alasan "... [PLAT]")
+        # Plat target dari dashboard (field plate); kosong / MANUAL-WEB = tamu
         plate = (cmd_info.get("plate") or "").strip()
-        if not plate:
-            m = re.search(r"\[([^\]]+)\]\s*$", cmd_info.get("reason") or "")
-            plate = m.group(1).strip() if m else ""
         vehicle = self.db.lookup_vehicle(plate) if plate and plate != "MANUAL-WEB" else {"matched": False}
 
         if vehicle.get("matched"):
@@ -420,7 +415,7 @@ class SmartParkingExitGate:
         self.wait_and_close_gate()
 
     def handle_remote_command(self, cmd: dict):
-        """Perintah dari HMI / dashboard (lokal atau Netlify): OPEN_GATE, CAPTURE, BEEP, BUZZER_ON, BUZZER_OFF."""
+        """Perintah dari HMI / dashboard (API lokal): OPEN_GATE, CAPTURE, BEEP, BUZZER_ON, BUZZER_OFF."""
         command = (cmd.get("command") or "OPEN_GATE").upper()
         operator = cmd.get("operator_name") or "Petugas Web"
         if command == "OPEN_GATE":
@@ -1035,7 +1030,7 @@ class SmartParkingExitGate:
                     self.status.mark_rfid(scanned_rfid)
                     self.process_dual_verification(initial_rfid=scanned_rfid, frame=current_frame)
 
-                # 7. Pemicu Remote Web: perintah HMI / buka palang dari dashboard lokal / Netlify
+                # 7. Pemicu Remote Web: perintah HMI / buka palang dari dashboard (API lokal)
                 #    (dipantau thread sync di background, di sini hanya mengambil antrean tanpa menunggu)
                 remote_cmd = self.db.get_pending_gate_command()
                 if remote_cmd:

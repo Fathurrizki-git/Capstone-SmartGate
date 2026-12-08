@@ -922,7 +922,7 @@ button,input,select{font-family:inherit}
       } catch (e) { /* lanjut fallback Supabase */ }
     }
 
-    // 2. Fallback: autentikasi langsung ke tabel users di Supabase (Netlify)
+    // 2. Fallback: autentikasi langsung ke tabel users di Supabase
     var sb = getSupabaseConfig();
     var res = await fetch(sb.base + '/rest/v1/users?email=ilike.' + encodeURIComponent(cleanEmail) + '&password=eq.' + encodeURIComponent(pass) + '&select=*', {
       headers: sb.headers

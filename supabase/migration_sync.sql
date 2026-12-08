@@ -1,11 +1,11 @@
 -- ============================================================
 -- MIGRASI SUPABASE: KOLOM SINKRONISASI DATABASE LOKAL (MINI PC)
 -- Jalankan SEKALI di Supabase Dashboard -> SQL Editor -> Run.
--- Aman dijalankan ulang dan tidak menghapus data yang sudah ada.
+-- Aman dijalankan ulang. Bagian 9 MENGHAPUS tabel lama gate_commands & system_status (dashboard Netlify).
 -- ============================================================
 
 -- 1. Waktu perubahan terakhir kendaraan: menentukan data mana yang lebih baru
---    saat kendaraan diubah di Mini PC dan di Supabase/Netlify pada waktu berdekatan.
+--    saat kendaraan diubah di Mini PC dan di Supabase (portal /register) pada waktu berdekatan.
 ALTER TABLE public.registered_vehicles
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
@@ -24,9 +24,6 @@ CREATE TRIGGER trg_registered_vehicles_updated_at
 -- 2. ID unik log dari Mini PC: mencegah log terkirim dobel saat pengiriman diulang.
 ALTER TABLE public.vehicle_logs
   ADD COLUMN IF NOT EXISTS client_uuid UUID UNIQUE;
-
--- 3. Status perintah buka gerbang yang kedaluwarsa (dikirim saat Mini PC offline)
-COMMENT ON COLUMN public.gate_commands.status IS 'PENDING, EXECUTED, EXPIRED';
 
 -- 4. Kategori kendaraan: tambah OTHERS (selain STUDENT, LECTURER, ACADEMIC COMMUNITY)
 ALTER TABLE public.registered_vehicles DROP CONSTRAINT IF EXISTS registered_vehicles_category_check;
@@ -71,32 +68,6 @@ DROP POLICY IF EXISTS "Allow public update security_alerts" ON public.security_a
 CREATE POLICY "Allow public read security_alerts" ON public.security_alerts FOR SELECT USING (true);
 CREATE POLICY "Allow public insert security_alerts" ON public.security_alerts FOR INSERT WITH CHECK (true);
 
--- 6. TABEL SYSTEM STATUS (kondisi gerbang saat ini untuk halaman HMI Netlify)
---    Fungsi set_updated_at() dibuat di bagian 1 file ini.
---     Satu baris per gerbang (gate_id = config.GATE_ID). Ditimpa Mini PC setiap ada perubahan
---     dan minimal tiap STATUS_HEARTBEAT detik. Bukan riwayat: tidak disimpan di database lokal.
---     seq naik setiap kiriman; HMI menganggap Mini PC offline bila seq tidak berubah > ~15 detik.
-CREATE TABLE IF NOT EXISTS public.system_status (
-  gate_id VARCHAR(20) PRIMARY KEY,
-  seq BIGINT NOT NULL DEFAULT 0,
-  state JSONB NOT NULL DEFAULT '{}'::jsonb,    -- snapshot SystemStatus (sensor, palang, LCD, tahap proses)
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- jam server Supabase (bukan jam Mini PC)
-);
-
-DROP TRIGGER IF EXISTS trg_system_status_updated_at ON public.system_status;
-CREATE TRIGGER trg_system_status_updated_at
-  BEFORE UPDATE ON public.system_status
-  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-ALTER TABLE public.system_status ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "Allow public read system_status" ON public.system_status;
-DROP POLICY IF EXISTS "Allow public insert system_status" ON public.system_status;
-DROP POLICY IF EXISTS "Allow public update system_status" ON public.system_status;
-CREATE POLICY "Allow public read system_status" ON public.system_status FOR SELECT USING (true);
-CREATE POLICY "Allow public insert system_status" ON public.system_status FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public update system_status" ON public.system_status FOR UPDATE USING (true);
-
 -- 7. Role akun dashboard: hanya ADMIN dan USER (role lama SATPAM / lainnya -> USER)
 --    ADMIN: semua halaman. USER: Dashboard, Trendline, Vehicle Log, HMI.
 ALTER TABLE public.users DROP CONSTRAINT IF EXISTS users_role_check;
@@ -125,17 +96,8 @@ ALTER TABLE public.vehicle_logs
   ALTER COLUMN created_at TYPE TIMESTAMPTZ(0) USING pg_catalog.date_trunc('second', created_at),
   ALTER COLUMN created_at SET DEFAULT NOW()::TIMESTAMPTZ(0);
 
-ALTER TABLE public.gate_commands
-  ALTER COLUMN created_at  TYPE TIMESTAMPTZ(0) USING pg_catalog.date_trunc('second', created_at),
-  ALTER COLUMN created_at  SET DEFAULT NOW()::TIMESTAMPTZ(0),
-  ALTER COLUMN executed_at TYPE TIMESTAMPTZ(0) USING pg_catalog.date_trunc('second', executed_at);
-
 ALTER TABLE public.security_alerts
   ALTER COLUMN created_at TYPE TIMESTAMPTZ(0) USING pg_catalog.date_trunc('second', created_at);
-
-ALTER TABLE public.system_status
-  ALTER COLUMN updated_at TYPE TIMESTAMPTZ(0) USING pg_catalog.date_trunc('second', updated_at),
-  ALTER COLUMN updated_at SET DEFAULT NOW()::TIMESTAMPTZ(0);
 
 CREATE OR REPLACE FUNCTION public.set_updated_at() RETURNS trigger
 LANGUAGE plpgsql
@@ -146,3 +108,8 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+-- 9. Hapus tabel dashboard Netlify lama (sejak 2026-12-08 dashboard hanya lewat Mini PC / Cloudflare Tunnel).
+--    gate_commands (perintah buka palang dari Netlify) & system_status (status HMI Netlify) tidak dipakai lagi.
+DROP TABLE IF EXISTS public.gate_commands;
+DROP TABLE IF EXISTS public.system_status;

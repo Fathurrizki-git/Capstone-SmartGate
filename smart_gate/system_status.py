@@ -1,17 +1,15 @@
 """
-Status Sistem Gerbang untuk Halaman HMI (dashboard lokal :5050 & Netlify via Supabase)
+Status Sistem Gerbang untuk Halaman HMI (dashboard Mini PC: :5050 / domain Cloudflare Tunnel)
 
 Menggabungkan kondisi saat ini menjadi satu dict (snapshot):
   - Perangkat keras dibaca langsung dari HardwareManager/ESP32Link (sensor IR 1/2, tombol, palang, LCD).
   - Tahap proses (STANDBY, CAPTURE, WAIT_RFID, ...) diatur main.py lewat set_stage().
   - Hasil deteksi terakhir diatur main.py lewat set_result() (sama dengan snapshot Security Notification).
   - Tap kartu RFID dicatat main.py lewat mark_rfid(uid) -> animasi "UID terbaca" + UID tampil sebagai status RFID di HMI
-    (UID ikut terkirim ke tabel Supabase system_status, sama seperti rfid_uid di vehicle_logs).
   - Database lokal & sinkronisasi Supabase dibaca dari GateDatabase.
 
 Snapshot dipakai oleh:
-  - GET /api/system/status (web/local_api.py)  -> HMI dashboard lokal (real-time, tanpa internet)
-  - SyncWorker._status_loop (sync_worker.py)    -> tabel Supabase system_status -> HMI Netlify
+  - GET /api/system/status (web/local_api.py)  -> HMI dashboard (real-time, tanpa internet di jaringan lokal)
 """
 
 import time
@@ -35,7 +33,7 @@ STAGES = {
 # Lama animasi "UID terbaca" di HMI setelah kartu di-tap (detik)
 RFID_FLASH_SECONDS = 2.5
 
-# Perintah yang boleh dikirim dari HMI (lokal maupun Netlify lewat tabel gate_commands)
+# Perintah yang boleh dikirim dari HMI (POST /api/system/command)
 HMI_COMMANDS = {
     "OPEN_GATE": "Buka palang",
     "CAPTURE": "Picu capture plat",

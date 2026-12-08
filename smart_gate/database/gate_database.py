@@ -4,9 +4,9 @@ Database Gerbang Keluar (Lokal-First + Sinkronisasi Supabase)
 Alur data:
 1. Verifikasi plat + RFID membaca database lokal PostgreSQL (instan, tetap jalan saat offline).
 2. Log kendaraan disimpan ke database lokal, lalu sync_worker.py mengirimnya ke Supabase.
-3. Pendaftaran kendaraan dari Netlify (/register) ditarik dari Supabase setiap SYNC_INTERVAL detik,
+3. Pendaftaran kendaraan dari portal /register (Supabase) ditarik dari Supabase setiap SYNC_INTERVAL detik,
    dan langsung ditarik saat plat tidak ditemukan (mendukung pendaftaran beberapa detik yang lalu).
-4. Perintah buka gerbang (dashboard lokal & Netlify) masuk ke satu antrean untuk main.py.
+4. Perintah buka gerbang / HMI dari dashboard (API lokal) masuk ke satu antrean untuk main.py.
 """
 
 import time
@@ -54,7 +54,7 @@ class GateDatabase:
     def __init__(self):
         self.local = LocalDB()
         self.commands = queue.Queue()
-        self.sync = SyncWorker(self.local, self.commands)
+        self.sync = SyncWorker(self.local)
         self.status_provider = None  # SystemStatus.snapshot, diset main.py (halaman HMI)
         self._last_db_warning = 0.0
 
@@ -82,7 +82,7 @@ class GateDatabase:
         try:
             row = self._find_plate(plate_text)
             if row is None and allow_refresh and self.sync.refresh_vehicles_now():
-                row = self._find_plate(plate_text)  # Siapa tahu baru saja daftar via Netlify / QR HP
+                row = self._find_plate(plate_text)  # Siapa tahu baru saja daftar via portal /register / QR HP
         except LocalDBError:
             return _unregistered(plate_text, reason="DB_OFFLINE")
         return _vehicle_info(row) if row else _unregistered(plate_text)
@@ -188,7 +188,7 @@ class GateDatabase:
         print("  [ERROR] Log tidak tersimpan: database lokal & Supabase sama-sama tidak tersedia.")
 
     def get_pending_gate_command(self):
-        """Ambil 1 perintah buka gerbang (dashboard lokal / Netlify) tanpa menunggu."""
+        """Ambil 1 perintah buka gerbang / HMI (dashboard lokal) tanpa menunggu."""
         try:
             return self.commands.get_nowait()
         except queue.Empty:

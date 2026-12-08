@@ -14,7 +14,6 @@ Aman dijalankan ulang (user/database yang sudah ada tidak dihapus, password user
 
 import os
 import sys
-import queue
 import getpass
 import argparse
 from urllib.parse import urlparse, unquote
@@ -86,7 +85,7 @@ def main():
         sys.exit(1)
     print("[OK] Tabel database lokal siap.")
 
-    worker = SyncWorker(db, queue.Queue(), start_threads=False)
+    worker = SyncWorker(db, start_threads=False)
     if worker.enabled:
         print("[INFO] Menarik data awal dari Supabase...")
         if worker.sync_once():

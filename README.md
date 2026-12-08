@@ -36,9 +36,9 @@ Sistem ini menggabungkan **Mini PC** sebagai pusat pemrosesan (*vision* AI, logi
 - **Sistem Keselamatan Palang Ganda (*Dual IR Sensor + Re-Trigger Protection*):**
   Sensor IR 1 (sebelum palang) mendeteksi kedatangan kendaraan sehingga kamera tidak memproses OCR terus-menerus saat area kosong. Setelah palang terbuka, Sensor IR 2 (setelah palang) memantau kendaraan melintas, menunggu seluruh bodi kendaraan bebas dari sensor, lalu menjalankan *Safety Countdown Timer* (`2.0 detik`). Jika Sensor IR 2 kembali terhalang selama hitung mundur, timer langsung **direset penuh** sehingga palang tidak pernah menimpa kendaraan.
 - **Arsitektur Database *Local-First* + Sinkronisasi Cloud Dua Arah:**
-  Menggunakan **PostgreSQL lokal** di Mini PC sebagai sumber data utama (verifikasi instan & tahan gangguan internet) dengan *background worker* (`SyncWorker`) yang menyinkronkan log kendaraan, data registrasi kendaraan dua arah, dokumentasi peringatan keamanan (`security_alerts`), akun petugas (di-hash ulang dengan `PBKDF2-SHA256` 200.000 iterasi di lokal), serta antrean buka palang jarak jauh dengan **Supabase Cloud**.
-- **Web Dashboard SPA *Dual-Mode* & Live Kamera MJPEG *Zero-Delay*:**
-  Satu kode aplikasi web (`web_dashboard/index.html`) yang otomatis beradaptasi: saat dibuka di jaringan lokal (`http://<IP-Mini-PC>:5050`), seluruh data dan aksi buka palang berjalan langsung ke API lokal Mini PC tanpa internet disertai **Live Stream Kamera MJPEG** berlatensi rendah dan panel **Hasil Snapshot Sistem** beranotasi kotak plat; saat diakses dari internet (**Netlify**), otomatis terhubung ke **Supabase Cloud**.
+  Menggunakan **PostgreSQL lokal** di Mini PC sebagai sumber data utama (verifikasi instan & tahan gangguan internet) dengan *background worker* (`SyncWorker`) yang menyinkronkan log kendaraan, data registrasi kendaraan dua arah, dokumentasi peringatan keamanan (`security_alerts`), akun petugas (di-hash ulang dengan `PBKDF2-SHA256` 200.000 iterasi di lokal), dengan **Supabase Cloud**.
+- **Web Dashboard SPA & Live Kamera MJPEG *Zero-Delay*:**
+  Aplikasi web (`web_dashboard/index.html`) selalu disajikan oleh Mini PC: di jaringan lokal (`http://<IP-Mini-PC>:5050`) maupun dari internet lewat **Cloudflare Tunnel** (domain → nginx Mini PC → `:5050`). Seluruh data dan aksi buka palang berjalan ke API lokal Mini PC, disertai **Live Stream Kamera MJPEG** berlatensi rendah dan panel **Hasil Snapshot Sistem** beranotasi kotak plat.
 - **Ketahanan Perangkat Keras (*Hardware Fault-Tolerance & Simulation Mode*):**
   Mendukung deteksi webcam berdasarkan nama perangkat (melewati kamera virtual OBS/Cast), deteksi kabel putus/tombol nyangkut pada *push button* NC (`ERR:BTN_FAULT`), pemulihan bus I2C LCD otomatis, *auto-reconnect* USB Serial ESP32 & kamera USB bila kabel sempat terlepas, serta **Mode Simulasi penuh** saat dijalankan di laptop tanpa perangkat keras fisik.
 
@@ -66,13 +66,13 @@ Sistem ini menggabungkan **Mini PC** sebagai pusat pemrosesan (*vision* AI, logi
                       │  • Debounce IR & Push Button NC + Deteksi Kabel Putus        │    │ SUPABASE CLOUD (PostgreSQL)  │
                       │  • Kontrol Servo PWM 50Hz (Auto-Detach saat Idle)            │    │  • Backup Log & Security     │
                       │  • Pola Relay Buzzer Non-Blocking (BUZZ / BEEP / ALERT)      │    │  • Sync Kendaraan & Users    │
-                      │  • Driver LCD I2C (Auto-Scan Alamat, Diff-Update, Watchdog)  │    │  • Antrean gate_commands     │
+                      │  • Driver LCD I2C (Auto-Scan Alamat, Diff-Update, Watchdog)  │    │  • Data Portal /register     │
                       └──┬──────────┬───────────┬───────────┬────────────┬───────────┘    └──────────────┬───────────────┘
                          │          │           │           │            │                               │
                        IR 1       IR 2     Push Button    Servo    Relay Buzzer    LCD I2C         ┌─────▼──────────────────────┐
-                     (GPIO32)   (GPIO33)   NC (GPIO27)  (GPIO13)    (GPIO26)    (SDA21/SCL22)      │ NETLIFY CLOUD HOSTING      │
-                                                                                                   │  • Dashboard Jarak Jauh    │
+                     (GPIO32)   (GPIO33)   NC (GPIO27)  (GPIO13)    (GPIO26)    (SDA21/SCL22)      │ BROWSER PUBLIK             │
                                                                                                    │  • Portal Civitas /register│
+                                                                                                   │  • (Supabase REST)         │
                                                                                                    └────────────────────────────┘
 ```
 
@@ -92,11 +92,10 @@ Sistem ini menggabungkan **Mini PC** sebagai pusat pemrosesan (*vision* AI, logi
 | **Deteksi Plat via Cloud Fallback** | `ALPR_ENGINE = "CLOUD"` (Plate Recognizer) | ❌ Tidak tersedia (gunakan mode `LOCAL` atau buka manual) |
 | **Verifikasi Ganda (Plat + RFID) & Auto-Bind** | PostgreSQL Lokal (`registered_vehicles`) | ✅ **Tetap Berjalan Instan** (termasuk *Auto-Bind* kartu baru) |
 | **Pencatatan Log Kendaraan & Security Alert** | PostgreSQL Lokal → Antrean `SyncWorker` | ✅ **Tersimpan Aman di Lokal**, otomatis dikirim ke Supabase saat online dengan `created_at` asli |
-| **Login, Monitoring & CRUD di Dashboard Lokal** | `http://<IP-Mini-PC>:5050` (`/api/*`) | ✅ **Tetap Berfungsi Penuh** (akun di-cache lokal dengan hash PBKDF2) |
+| **Login, Monitoring & CRUD di Dashboard** | `http://<IP-Mini-PC>:5050` / domain Cloudflare Tunnel (`/api/*`) | ✅ **Tetap Berfungsi Penuh** dari jaringan lokal (akun di-cache lokal dengan hash PBKDF2); akses lewat domain butuh internet di Mini PC |
 | **Live Stream Kamera & Hasil Snapshot** | `http://<IP-Mini-PC>:5050` (`/video_feed`, `/capture`) | ✅ **Tetap Berjalan Real-Time** via WiFi/LAN lokal |
 | **Buka Palang Manual (Push Button / Dashboard Lokal)** | GPIO27 ESP32 / `POST /api/gate/open` | ✅ **Langsung Terbuka Seketika** |
-| **Buka Palang Jarak Jauh via Netlify** | Supabase `gate_commands` → `SyncWorker` | ❌ Menunggu internet; perintah berumur `> 60 detik` otomatis ditandai `EXPIRED` demi keamanan |
-| **Registrasi Mandiri Civitas (`/register`)** | Netlify / Browser Publik → Supabase REST | ⚠️ Membutuhkan internet pada perangkat pendaftar; ditarik ke Mini PC saat online |
+| **Registrasi Mandiri Civitas (`/register`)** | Browser Publik → Supabase REST | ⚠️ Membutuhkan internet pada perangkat pendaftar; ditarik ke Mini PC saat online |
 
 ---
 
@@ -311,12 +310,11 @@ Skema lokal didefinisikan di [`smart_gate/database/local_schema.sql`](smart_gate
 | **`registered_vehicles`** | Lokal & Supabase | Data kendaraan civitas (`plate`, `owner`, `category` ∈ `{STUDENT, LECTURER, ACADEMIC COMMUNITY, OTHERS}`, `nim_nip`, `rfid_uid` unik, `updated_at`). Di lokal dilengkapi kolom *generated* `plate_norm` (`UPPER` alfanumerik tanpa spasi, `UNIQUE`) untuk pencocokan cepat kebal format spasi, serta penanda `remote_id`, `dirty`, dan *soft-delete* `deleted`. |
 | **`vehicle_logs`** | Lokal & Supabase | Riwayat aktivitas gerbang (`plate`, `name`, `category`, `nim_nip`, `status`, `method` ∈ `{ALPR+RFID, ALPR, MANUAL, WEB_MANUAL}`, `direction = 'OUT'`, `confidence`, `region`, `client_uuid` unik anti-duplikat). Di lokal memiliki penanda antrean `synced` (`FALSE` = belum terkirim). |
 | **`security_alerts`** | Lokal & Supabase | Dokumentasi peringatan keamanan (`log_uuid` PK mengacu pada `vehicle_logs.client_uuid`, `alert_type` ∈ `{UNREGISTERED, RFID_MISMATCH, RFID_TIMEOUT, MANUAL_OPEN, OCR_LOW}`, `severity`, `title`, `description`, `plate`, `rfid_uid`, `confidence`). Dibangkitkan otomatis secara idempoten oleh query SQL `SECURITY_ALERTS_FROM_LOGS_SQL` di `local_db.py` setiap kali log baru masuk. |
-| **`users`** | Lokal & Supabase | Akun operator dashboard (`name`, `email` unik, `role` ∈ `{ADMIN, USER}`; ADMIN = semua halaman, USER = Dashboard, Trendline, Vehicle Log, HMI). Di Supabase disimpan *plaintext* untuk autentikasi REST dari Netlify; saat ditarik ke Mini PC otomatis di-hash menggunakan **`PBKDF2-SHA256` (200.000 iterasi + 16-byte random salt)** ke kolom `password_hash`. |
+| **`users`** | Lokal & Supabase | Akun operator dashboard (`name`, `email` unik, `role` ∈ `{ADMIN, USER}`; ADMIN = semua halaman, USER = Dashboard, Trendline, Vehicle Log, HMI). Di Supabase disimpan *plaintext* (dipakai fallback login portal `/register`); saat ditarik ke Mini PC otomatis di-hash menggunakan **`PBKDF2-SHA256` (200.000 iterasi + 16-byte random salt)** ke kolom `password_hash`. |
 | **`sessions`** | Khusus Lokal | Token sesi login dashboard lokal (`token` 64 karakter hex, `user_email`, `expires_at` 12 jam) agar petugas tidak ter-logout meskipun `main.py` di-restart. |
-| **`gate_commands`** | Khusus Supabase | Antrean perintah buka palang jarak jauh dari dashboard Netlify (`command = 'OPEN_GATE'`, `status` ∈ `{PENDING, EXECUTED, EXPIRED}`, `operator_name`, `reason`, `executed_at`). |
 
 ### Siklus Kerja `SyncWorker` (`sync_worker.py`)
-`SyncWorker` menjalankan **dua thread daemon paralel** di latar belakang:
+`SyncWorker` menjalankan **satu thread daemon** di latar belakang:
 1. **Thread Sinkronisasi Data (`_sync_loop`)** — berjalan setiap `SYNC_INTERVAL` (`10 detik`) atau bangun seketika (`request_sync()`) begitu ada log/perubahan kendaraan baru:
    - **Deteksi Kapabilitas Skema:** Memeriksa ketersediaan kolom `client_uuid`, `updated_at`, dan tabel `security_alerts` di Supabase agar tetap kompatibel baik sebelum maupun sesudah migrasi.
    - **Push Log Kendaraan (`_push_logs`):** Mengirim batch hingga 100 log `synced = FALSE` menggunakan `POST /rest/v1/vehicle_logs?on_conflict=client_uuid` (`resolution=ignore-duplicates`) dengan mempertahankan waktu kejadian asli (`created_at`). Jika satu batch ditolak karena validasi data (`400`/`409`), sistem mengirim ulang satu per satu agar satu baris bermasalah tidak menyumbat antrean.
@@ -324,9 +322,8 @@ Skema lokal didefinisikan di [`smart_gate/database/local_schema.sql`](smart_gate
    - **Pull Daftar Kendaraan (`_pull_vehicles`):** Menarik seluruh kendaraan dari Supabase (`apply_remote_vehicles`). Perubahan lokal (`dirty`) dilindungi agar tidak tertimpa kecuali `updated_at` di Supabase lebih baru; baris yang dihapus di cloud ikut dibersihkan di lokal.
    - **Push Security Notification (`_push_security_alerts`):** Mengunggah baris `security_alerts` baru ke Supabase (`ignore-duplicates`).
    - **Pull Akun Petugas (`_pull_users`):** Setiap `60 detik`, menyelaraskan daftar akun dari Supabase ke PostgreSQL lokal dan memperbarui hash PBKDF2 hanya jika password berubah.
-2. **Thread Pemantau Perintah Buka Palang (`_command_loop`)** — mem-polling `gate_commands?status=eq.PENDING` setiap **`1.0 detik`**:
-   - Mengklaim perintah secara atomik menggunakan filter `PATCH ...?id=eq.<id>&status=eq.PENDING` agar tidak pernah dieksekusi ganda.
-   - Jika umur perintah melebihi `GATE_COMMAND_MAX_AGE` (`60 detik`, misalnya diklik saat internet Mini PC sedang putus), statusnya diubah menjadi `EXPIRED` dan **diabaikan** sehingga palang tidak terbuka mendadak ketika internet pulih.
+
+Perintah buka palang & HMI dari dashboard tidak lewat Supabase: langsung ke API lokal (`/api/gate/open`, `/api/system/command`).
 
 ---
 
@@ -349,7 +346,7 @@ Aplikasi Single-Page Application (SPA) mandiri tanpa *build step* dengan navigas
   - **Daftar Peringatan Keamanan & Aksi Cepat:** Menampilkan kartu peringatan (`RFID MISMATCH`, `UNREGISTERED`, `RFID TIMEOUT`, `OCR FAILED`, `MANUAL OPEN`) dengan filter *All / Unread*, tombol **⚡ Daftarkan & Buka Palang** (*On-The-Spot Quick Register* dalam satu langkah), serta tombol **Buka Palang Manual** dengan dialog konfirmasi keamanan beridentitas operator.
 
 ### 2. Portal Registrasi Mandiri Civitas (`web_dashboard/register.html`)
-Dapat diakses publik melalui rute `/register` atau `/daftar` (baik di server lokal `:5050` maupun di Netlify):
+Dapat diakses publik melalui rute `/register` atau `/daftar` (di server lokal `:5050` maupun lewat domain Cloudflare Tunnel):
 - **Tab 📝 Daftar Baru:** Menampilkan ilustrasi *live preview* plat nomor Indonesia, 3 kotak input plat pintar (*auto-advance* saat mengetik angka/huruf & mendukung *paste* plat utuh), pilihan 4 kategori civitas, input Nama & NIM/NIP, serta mode default **Auto-Bind Kartu RFID** (atau input UID manual jika memiliki USB reader). Menghasilkan kartu bukti registrasi beserta panduan 4 langkah aktivasi di gerbang keluar.
 - **Tab 🔄 Cek / Ganti Plat:** Memungkinkan civitas (mode *Guest*) mengecek status keterikatan kartu RFID menggunakan NIM/NIP atau Plat Nomor. Fitur perubahan nomor plat kendaraan (dengan mempertahankan UID kartu RFID yang sama) dikunci khusus dan hanya terbuka setelah **Login Admin** (`role = ADMIN`).
 
@@ -393,7 +390,6 @@ main/
 ├── main.py                           # Program utama gerbang keluar (SmartParkingExitGate) & CLI entry point
 ├── config.py                         # Pusat konfigurasi ALPR, kamera, ESP32, RFID, timing, DB lokal & Supabase
 ├── requirements.txt                  # Daftar paket dependensi Python untuk Mini PC / Laptop
-├── netlify.toml                      # Aturan publish & SPA redirect untuk deployment Netlify
 ├── README.md                         # Dokumentasi teknis proyek
 │
 ├── smart_gate/                       # PAKET INTI PYTHON SISTEM GERBANG
@@ -409,7 +405,7 @@ main/
 │   │   ├── gate_database.py          #     Fasad GateDatabase (lookup, verify_dual_auth, auto-bind, log, antrean gate)
 │   │   ├── local_db.py               #     LocalDB (psycopg3 ConnectionPool, PBKDF2 auth, sesi, auto security_alerts)
 │   │   ├── local_schema.sql          #     Skema PostgreSQL lokal (dibuat & dimigrasi otomatis saat start)
-│   │   └── sync_worker.py            #     SyncWorker (sinkronisasi dua arah lokal <-> Supabase & klaim gate_commands)
+│   │   └── sync_worker.py            #     SyncWorker (sinkronisasi dua arah lokal <-> Supabase)
 │   └── web/                          #   Server HTTP lokal
 │       ├── stream_server.py          #     VideoStreamServer & StreamHub (MJPEG push :5050, /capture, static SPA)
 │       └── local_api.py              #     Handler REST API dashboard lokal (/api/login, logs, vehicles, gate/open)
@@ -426,8 +422,7 @@ main/
 ├── web_dashboard/                    # ANTARMUKA WEB PETUGAS & PORTAL CIVITAS
 │   ├── index.html                    #   SPA Dashboard Petugas (Dashboard, Trendline, Logs, Vehicles, Security)
 │   ├── register.html                 #   Portal Registrasi Mandiri & Cek/Ganti Plat Civitas (/register, /daftar)
-│   ├── supabase_config.js            #   Konfigurasi URL & Anon Key Supabase untuk mode Cloud (Netlify)
-│   ├── _redirects                    #   Aturan fallback routing Netlify
+│   ├── supabase_config.js            #   Konfigurasi URL & Anon Key Supabase (dipakai register.html)
 │   ├── img/                          #   Aset visual, ikon, dan logo Untirta
 │   └── archive figma/                #   Arsip referensi desain awal (tidak dipakai saat runtime)
 │
@@ -508,7 +503,6 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
 | `UNREG_RESCAN_DELAY` / `UNREG_SESSION_TIMEOUT` | `0.3` / `30.0` | Jeda antar pindaian konfirmasi (detik) dan waktu kedaluwarsa sesi hitung konfirmasi (detik) |
 | `LOCAL_DB_URL` | `"postgresql://smart_gate:...@localhost:5432/smart_gate"` | Connection URI database PostgreSQL lokal di Mini PC |
 | `SYNC_INTERVAL` | `10` | Interval siklus sinkronisasi latar belakang PostgreSQL lokal ↔ Supabase (detik) |
-| `GATE_COMMAND_MAX_AGE` | `60` | Umur maksimal perintah buka gerbang dari Netlify sebelum ditolak sebagai `EXPIRED` (detik) |
 | `SUPABASE_URL` / `SUPABASE_KEY` | URL & Anon Key Project | Kredensial project Supabase untuk sinkronisasi cloud (kosongkan/placeholder untuk operasi murni lokal) |
 
 ---
@@ -580,7 +574,7 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
 ### Tahap 4: Inisialisasi Database Cloud (Supabase)
 1. Buka proyek Anda di **Supabase Dashboard → SQL Editor**.
 2. Pilih skrip sesuai kondisi proyek:
-   - **Proyek Supabase baru:** Salin seluruh isi [`supabase/schema.sql`](supabase/schema.sql) dan klik **Run** (membuat tabel `users`, `registered_vehicles`, `vehicle_logs`, `gate_commands`, `security_alerts`, kebijakan RLS, publikasi Realtime, serta akun awal).
+   - **Proyek Supabase baru:** Salin seluruh isi [`supabase/schema.sql`](supabase/schema.sql) dan klik **Run** (membuat tabel `users`, `registered_vehicles`, `vehicle_logs`, `security_alerts`, kebijakan RLS, publikasi Realtime, serta akun awal).
    - **Proyek Supabase lama yang sudah berisi data:** Jalankan [`supabase/migration_sync.sql`](supabase/migration_sync.sql) sekali untuk menambahkan kolom sinkronisasi tanpa menghapus data yang sudah ada.
 
 ### Tahap 5: Inisialisasi Database Lokal PostgreSQL (Mini PC)
@@ -630,10 +624,10 @@ python main.py --image uji_alpr/uji1.jpg
   ```bash
   cd web_dashboard
   python -m http.server 8080
-  # Buka http://localhost:8080 (data terhubung langsung ke Supabase)
+  # Buka http://localhost:8080 — hanya tampilan; login & data butuh API Mini PC (main.py)
   ```
-- **Deployment Cloud ke Netlify (Untuk Akses Jarak Jauh & Portal `/register` Civitas):**
-  Hubungkan repositori ke **Netlify**; file [`netlify.toml`](netlify.toml) di root proyek otomatis mengatur direktori publish ke `web_dashboard` serta mengarahkan rute `/register` & `/daftar` ke `register.html` dan rute SPA lainnya ke `index.html`.
+- **Akses dari Internet (Cloudflare Tunnel):**
+  Mini PC menjalankan `cloudflared` (tunnel ke domain) → nginx port 80 menyajikan `web_dashboard/` dan meneruskan `/api/`, `/video_feed`, `/capture`, `/snapshot`, `/status` ke `127.0.0.1:5050`; rute `/register` & `/daftar` diarahkan ke `register.html`. `main.py` berjalan sebagai service systemd `smartgate`.
 
 ---
 
@@ -700,7 +694,7 @@ python uji_esp32_minipc/uji_lcd.py --mode 20x4 --port COM5
 | Layar LCD menyala tetapi kosong / kotak-kotak putih | Kontras potensiometer belum pas, kabel SDA/SCL tertukar, atau ukuran `16×2` vs `20×4` belum sesuai | Putar trimpot biru di belakang modul I2C LCD dengan obeng kecil; pastikan `SDA → GPIO21` dan `SCL → GPIO22`. |
 | Kartu RFID di-tap tetapi tidak terbaca di Windows | Jendela terminal maupun jendela kamera OpenCV sedang tidak fokus (tertutup aplikasi lain) | Di Windows, reader RFID bekerja sebagai *keyboard HID*; klik jendela kamera OpenCV atau terminal `main.py` agar tetap aktif. Untuk produksi tanpa fokus jendela, gunakan Mini PC Linux (`evdev`). |
 | LCD menampilkan `! DATABASE OFFLINE !` | Service PostgreSQL lokal di Mini PC belum menyala atau kredensial `LOCAL_DB_URL` salah | Pastikan service PostgreSQL aktif (`services.msc` di Windows / `sudo systemctl status postgresql` di Linux) dan jalankan `python scripts/setup_local_db.py`. |
-| Live kamera tidak tampil saat membuka dashboard versi Netlify (`https://`) | Kebijakan keamanan browser memblokir *Mixed Content* (halaman HTTPS memuat stream HTTP lokal) | Buka dashboard langsung melalui alamat lokal Mini PC `http://<IP-Mini-PC>:5050` saat berada di jaringan WiFi/LAN pos gerbang. |
+| Dashboard lewat domain menampilkan error `502` / tidak bisa login | `main.py` di Mini PC tidak berjalan (nginx tidak bisa meneruskan ke `:5050`) | Cek `sudo systemctl status smartgate` dan log `journalctl -u smartgate -f` di Mini PC. |
 
 ---
 
