@@ -83,8 +83,8 @@ LCD_ROWS = 4
 
 # ── Parameter Palang Gerbang Keluar & Timing ─────
 GATE_DIRECTION = "OUT"       # Default arah log kendaraan: OUT (Keluar)
-SERVO_OPEN_ANGLE = 0         # Sudut servo saat palang terbuka (derajat, hanya di kode)
-SERVO_CLOSE_ANGLE = 90       # Sudut servo saat palang tertutup (derajat, hanya di kode)
+SERVO_OPEN_ANGLE = 180         # Sudut servo saat palang terbuka (derajat, hanya di kode)
+SERVO_CLOSE_ANGLE = 96       # Sudut servo saat palang tertutup (derajat, hanya di kode)
 RFID_WAIT_TIMEOUT = 12.0     # Batas waktu tunggu tap RFID setelah plat terbaca (detik)
 GATE_CLOSE_DELAY = 2.0       # Timer jeda setelah Sensor IR 2 bebas sebelum palang menutup (detik)
 GATE_MAX_WAIT = 25.0         # Batas waktu maksimal tunggu kendaraan melintas sebelum fail-safe (detik)

@@ -260,6 +260,16 @@ void lcdRedrawAll() {
   for (uint8_t r = 0; r < LCD_ROWS; r++) lcdWriteRow(r, lcdLines[r]);
 }
 
+void reinitLcd() {
+  // Inisialisasi ulang controller HD44780. Saat ESP32 & LCD menyala bersamaan (Mini PC boot /
+  // USB baru dicolok), tegangan 5V LCD bisa belum stabil ketika setup() memanggil begin():
+  // modul I2C sudah membalas tetapi layar kosong/kotak hitam sampai ESP32 di-reset.
+  if (!lcd) return;
+  lcd->begin();
+  lcd->backlight();
+  lcdRedrawAll();
+}
+
 void lcdSetLines(const String &payload) {
   int start = 0;
   for (uint8_t r = 0; r < LCD_ROWS; r++) {
@@ -325,10 +335,10 @@ void readSerial() {
     lastPcMs = millis();
     if (!pcOnline) {
       pcOnline = true;
-      if (lcdOverlay) {
-        lcdOverlay = false;
-        lcdRedrawAll();  // Kembalikan tampilan terakhir dari Mini PC
-      }
+      lcdOverlay = false;
+      // Mini PC (baru) tersambung: init ulang LCD agar layar pasti siap tanpa menekan tombol
+      // reset, lalu kembalikan tampilan terakhir dari Mini PC
+      reinitLcd();
     }
     if (c == '\n') {
       handleCommand(rxBuffer);
@@ -376,7 +386,7 @@ void setup() {
     lcdLines[3] = padLine("   MOHON TUNGGU...  ");
   }
 
-  delay(100);  // Beri waktu catu daya 5V modul I2C LCD stabil saat baru dicolok
+  delay(500);  // Beri waktu catu daya 5V modul I2C LCD stabil saat baru dicolok
   recoverI2cBus();
   Wire.begin(PIN_SDA, PIN_SCL);
   Wire.setTimeOut(20);
@@ -407,7 +417,7 @@ void loop() {
   updateServo();
   checkPcTimeout();
 
-  // Jika LCD belum terdeteksi saat boot (misal kabel jumper longgar), coba deteksi ulang tiap 3 detik
+  // Jika LCD belum terdeteksi saat boot (misal kabel jumper longgar), coba deteksi ulang tiap LCD_RETRY_MS (10 detik)
   if (!lcd && millis() - lastLcdRetryMs >= LCD_RETRY_MS) {
     lastLcdRetryMs = millis();
     tryInitLcd();
