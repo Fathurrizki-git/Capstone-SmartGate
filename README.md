@@ -43,7 +43,7 @@ Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd
 - **Web Dashboard SPA, HMI Real-Time & Live Kamera MJPEG *Zero-Delay*:**
   Aplikasi web (`web_dashboard/index.html`) selalu disajikan oleh Mini PC: di jaringan lokal (`http://<IP-Mini-PC>:5050`) maupun dari internet lewat **Cloudflare Tunnel** (domain → nginx Mini PC → `:5050`). Seluruh data, perintah HMI, dan aksi buka palang berjalan ke API lokal Mini PC (same-origin), disertai **Live Stream Kamera MJPEG** berlatensi rendah, halaman **HMI** (status sensor, palang, LCD, RFID tiap 0,5 detik), dan panel **Hasil Snapshot Sistem** beranotasi kotak plat.
 - **Ketahanan Perangkat Keras (*Hardware Fault-Tolerance & Simulation Mode*):**
-  Mendukung deteksi webcam berdasarkan nama perangkat (melewati kamera virtual OBS/Cast), deteksi kabel putus/tombol nyangkut pada *push button* NC (`ERR:BTN_FAULT`), pemulihan bus I2C LCD otomatis, *auto-reconnect* USB Serial ESP32 & kamera USB bila kabel sempat terlepas, serta **Mode Simulasi penuh** saat dijalankan di laptop tanpa perangkat keras fisik.
+  Mendukung deteksi webcam berdasarkan nama perangkat (melewati kamera virtual OBS/Cast), deteksi tombol nyangkut/korsleting pada *push button* NO (`ERR:BTN_FAULT`), pemulihan bus I2C LCD otomatis, *auto-reconnect* USB Serial ESP32 & kamera USB bila kabel sempat terlepas, serta **Mode Simulasi penuh** saat dijalankan di laptop tanpa perangkat keras fisik.
 
 ---
 
@@ -153,7 +153,7 @@ flowchart LR
 | 4 | **RFID Reader USB 13.56 MHz** | USB Mini PC (HID Keyboard) | Pembaca UID kartu civitas / KTM (`evdev` eksklusif di Linux, tangkapan karakter cepat di Windows) |
 | 5 | **Sensor Infrared 1 (E18-D80NK)** | ESP32 `GPIO32` | Dipasang **sebelum palang**; mendeteksi kedatangan kendaraan untuk memicu pemotretan ALPR |
 | 6 | **Sensor Infrared 2 (E18-D80NK)** | ESP32 `GPIO33` | Dipasang **setelah palang**; mendeteksi kendaraan sedang/selesai melintas untuk penutupan palang otomatis |
-| 7 | **Push Button Manual (Schneider XB7NA42)** | ESP32 `GPIO27` | Kontak **NC (*Normally Closed*)** untuk *manual override* petugas keamanan bagi tamu / kondisi darurat |
+| 7 | **Push Button Manual (Kontak NO)** | ESP32 `GPIO27` | Kontak **NO (*Normally Open*)** untuk *manual override* petugas keamanan bagi tamu / kondisi darurat |
 | 8 | **Motor Servo Torsi Tinggi (25kg/Std)** | ESP32 `GPIO13` | Aktuator penggerak palang keluar (PWM `50 Hz`, pulsa `500–2500 µs`; `0°` terbuka, `90°` tertutup) |
 | 9 | **Modul Relay + Buzzer Flash AD16-22SM 12V** | ESP32 `GPIO26` | Relay **Active-LOW** (kontak NO) memutus-sambung daya 12V ke indikator suara & lampu strobo |
 | 10 | **Layar LCD I2C (`16×2` / mendukung `20×4`)** | ESP32 `GPIO21` / `GPIO22` | Modul backpack I2C PCF8574 (`0x27` / `0x3F`) untuk menampilkan instruksi pengendara & status gerbang |
@@ -170,7 +170,7 @@ ESP32 DevKit V1 (ESP32-WROOM-32):
   GPIO22 (SCL)         ──────► SCL LCD I2C
   GPIO32               ──────► OUT Sensor IR 1 Sebelum Palang (NPN Open-Collector, Active LOW, INPUT_PULLUP)
   GPIO33               ──────► OUT Sensor IR 2 Setelah Palang (NPN Open-Collector, Active LOW, INPUT_PULLUP)
-  GPIO27               ──────► Terminal 1 Push Button Schneider XB7NA42 (Kontak NC ke GND, INPUT_PULLUP)
+  GPIO27               ──────► Terminal 1 Push Button (Kontak NO ke GND, INPUT_PULLUP)
   GPIO13               ──────► Signal PWM Motor Servo Palang (50 Hz, 500–2500 µs, Auto-Detach setelah 500 ms)
   GPIO26               ──────► IN Modul Relay 1-Channel (Active LOW; Kontak NO menyuplai +12V ke Buzzer Flash AD16-22SM)
   Port USB (Data)      ──────► Port USB Mini PC (komunikasi Serial 115200 baud + suplai 5V ESP32)
@@ -186,7 +186,7 @@ Mini PC:
 > - **GPIO ESP32 bekerja pada level 3.3V dan TIDAK toleran terhadap tegangan 5V.**
 > - **Sensor IR E18-D80NK:** Umumnya bertipe *NPN open-collector* sehingga aman ditarik ke 3.3V menggunakan `INPUT_PULLUP` internal ESP32. Namun, pastikan diukur terlebih dahulu dengan multimeter saat sensor bebas; jika modul memiliki *pull-up* bawaan ke VCC 5V, pasang pembagi tegangan (mis. `10 kΩ` / `20 kΩ`) atau *logic level shifter*.
 > - **LCD I2C (PCF8574):** Disarankan menggunakan *bidirectional I2C logic level shifter* (3.3V ↔ 5V) pada jalur SDA/SCL karena modul backpack I2C umumnya memiliki resistor *pull-up* ke 5V. Ukuran default yang dikompilasi saat ini adalah **16×2** (`LCD_COLS = 16`, `LCD_ROWS = 2` di `.ino` dan `config.py`); ubah keduanya menjadi `20` dan `4` jika memasang layar 20×4.
-> - **Push Button Kontak NC (`BUTTON_IS_NC = true`):** Saat tombol dilepas, kontak tertutup ke `GND` (`LOW`). Saat ditekan, kontak terbuka (`HIGH` karena `INPUT_PULLUP`). Desain NC dipilih agar **kabel putus atau konektor terlepas langsung terdeteksi**: jika pin terbaca `HIGH` terus-menerus melebihi `5000 ms` (`BUTTON_FAULT_MS`), firmware mengirim `ERR:BTN_FAULT` dan menahan pemicuan buka gerbang palsu hingga rangkaian kembali normal (`EVT:BTN_OK`). Jika Anda menggunakan tombol **NO (*Normally Open*)**, ubah konstanta `BUTTON_IS_NC = false` pada `smart_gate_esp32.ino`.
+> - **Push Button Kontak NO (`BUTTON_IS_NC = false`):** Saat tombol dilepas, kontak terbuka (`HIGH` karena `INPUT_PULLUP`). Saat ditekan, kontak tertutup ke `GND` (`LOW`). Jika tombol terbaca ditekan terus-menerus melebihi `5000 ms` (`BUTTON_FAULT_MS`) — tombol nyangkut atau kabel korsleting ke `GND` — firmware mengirim `ERR:BTN_FAULT` dan menahan pemicuan buka gerbang palsu hingga tombol kembali lepas (`EVT:BTN_OK`). Catatan: pada kontak NO, **kabel putus tidak terdeteksi** (terbaca sama seperti tombol dilepas). Jika kembali memakai tombol **NC**, ubah `BUTTON_IS_NC = true` pada `smart_gate_esp32.ino`.
 > - **Relay Active-LOW (`RELAY_ACTIVE_LOW = true`):** Jika Anda menggunakan driver transistor NPN (Active-HIGH) alih-alih modul relay Active-LOW, ubah `RELAY_ACTIVE_LOW = false` pada `smart_gate_esp32.ino`.
 
 ### ⚡ Arsitektur Catu Daya Mandiri (PLTS & Distribusi DC)
@@ -231,8 +231,8 @@ Saat `ESP32_PORT = "AUTO"`, Mini PC memindai seluruh port serial dengan USB Vend
 | `EVT:IR1:<0\|1>` | `EVT:IR1:1` | Perubahan instan status Sensor IR 1 (sebelum palang) setelah lolos *debounce* `30 ms` |
 | `EVT:IR2:<0\|1>` | `EVT:IR2:0` | Perubahan instan status Sensor IR 2 (setelah palang) setelah lolos *debounce* `30 ms` |
 | `EVT:BTN:<0\|1>` | `EVT:BTN:1` | Perubahan instan Push Button setelah *debounce* `50 ms`; sisi Python mencatat setiap transisi `1` ke dalam antrean latch (`pop_button_press()`) |
-| `ERR:BTN_FAULT` | `ERR:BTN_FAULT` | Push Button NC terbaca tertekan terus `≥ 5000 ms` (indikasi kabel putus/lepas); event tekan ditahan |
-| `EVT:BTN_OK` | `EVT:BTN_OK` | Rangkaian Push Button NC kembali normal setelah gangguan `BTN_FAULT` |
+| `ERR:BTN_FAULT` | `ERR:BTN_FAULT` | Push Button terbaca tertekan terus `≥ 5000 ms` (tombol nyangkut / korsleting ke GND); event tekan ditahan |
+| `EVT:BTN_OK` | `EVT:BTN_OK` | Push Button kembali normal (lepas) setelah gangguan `BTN_FAULT` |
 | `ERR:LCD_NOT_FOUND` | `ERR:LCD_NOT_FOUND` | LCD I2C belum ditemukan saat boot (firmware otomatis mencoba memindai ulang setiap `10 detik`) |
 | `ERR:UNKNOWN:<cmd>` | `ERR:UNKNOWN:FOO` | Perintah serial tidak dikenali oleh firmware |
 
@@ -931,7 +931,7 @@ journalctl -u smartgate -f                     # Pastikan muncul "[OK] Gerbang k
 | Gambar plat blur saat mobil datang / gambar berkedip-bergaris di bawah lampu | Autofocus masih mencari fokus, atau anti-flicker kamera tidak sesuai listrik 50 Hz | Matikan autofocus dulu (`v4l2-ctl -d /dev/video0 -c focus_automatic_continuous=0`), lalu cari fokus tertajam dengan perintah **terpisah** `v4l2-ctl -d /dev/video0 -c focus_absolute=<nilai>` saat mobil di titik Sensor IR 1 (digabung dalam satu perintah akan ditolak `Permission denied`), lalu isi `CAMERA_AUTOFOCUS = False` & `CAMERA_FOCUS = <nilai>`; pastikan `CAMERA_POWER_LINE_HZ = 50`. Restart `smartgate`. |
 | Kamera 1080p patah-patah (`~1–5 fps`) atau lama saat dibuka di Windows | Backend DirectShow mengabaikan format MJPG pada sebagian webcam | Pastikan `CAMERA_BACKEND = "MSMF"` dan `CAMERA_MJPG = True` di `config.py`. |
 | ESP32 selalu dalam `[SIMULASI]` / tidak terdeteksi | Kabel hanya kabel *charge* (tanpa jalur data), driver USB-Serial belum ada, atau port dipakai aplikasi lain | Gunakan kabel USB data, instal driver **CP210x** / **CH340**, tutup *Arduino Serial Monitor*, atau isi `ESP32_PORT` manual (`"COM5"` / `"/dev/ttyUSB0"`). |
-| Muncul `[WARN] Push button gangguan / kabel putus` (`ERR:BTN_FAULT`) | Kabel Push Button NC terlepas/putus, atau Anda memasang tombol jenis **NO** tanpa mengubah firmware | Periksa sambungan kabel antara `GPIO27` dan `GND` (saat tombol bebas harus terhubung tertutup). Jika memakai tombol NO, ubah `BUTTON_IS_NC = false` di `smart_gate_esp32.ino` lalu upload ulang. |
+| Muncul `[WARN] Push button ditekan terus > 5 dtk` (`ERR:BTN_FAULT`) | Tombol NO nyangkut, kabel `GPIO27` korsleting ke `GND`, terminal yang dipakai NC (bukan NO), atau firmware masih `BUTTON_IS_NC = true` | Pastikan kabel terpasang di terminal **NO** (saat tombol bebas `GPIO27`–`GND` harus terbuka/tidak tersambung), cek isolasi kabel, dan pastikan `BUTTON_IS_NC = false` di `smart_gate_esp32.ino` lalu upload ulang. |
 | Layar LCD menyala tetapi kosong / kotak-kotak putih | Kontras potensiometer belum pas, kabel SDA/SCL tertukar, atau ukuran `16×2` vs `20×4` belum sesuai | Putar trimpot biru di belakang modul I2C LCD dengan obeng kecil; pastikan `SDA → GPIO21` dan `SCL → GPIO22`. |
 | Kartu RFID di-tap tetapi tidak terbaca di Windows | Jendela terminal maupun jendela kamera OpenCV sedang tidak fokus (tertutup aplikasi lain) | Di Windows, reader RFID bekerja sebagai *keyboard HID*; klik jendela kamera OpenCV atau terminal `main.py` agar tetap aktif. Untuk produksi tanpa fokus jendela, gunakan Mini PC Linux (`evdev`). |
 | LCD menampilkan `! DATABASE OFFLINE !` | Service PostgreSQL lokal di Mini PC belum menyala atau kredensial `LOCAL_DB_URL` salah | Pastikan service PostgreSQL aktif (`services.msc` di Windows / `sudo systemctl status postgresql` di Linux) dan jalankan `python scripts/setup_local_db.py`. |

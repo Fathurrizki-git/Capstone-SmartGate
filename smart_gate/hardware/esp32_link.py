@@ -20,7 +20,7 @@ Pesan ESP32 -> Mini PC:
   ST:<ir1>:<ir2>:<btn>       -> heartbeat status (1 = terdeteksi / ditekan)
   EVT:IR1:<0|1>, EVT:IR2:<0|1>, EVT:BTN:<0|1>  -> perubahan status (sudah di-debounce)
   PONG, ERR:<pesan>
-  ERR:BTN_FAULT              -> push button (NC) ditekan terus / kabel putus; EVT:BTN:1 ditahan
+  ERR:BTN_FAULT              -> push button (NO) ditekan terus / nyangkut / korsleting; EVT:BTN:1 ditahan
   EVT:BTN_OK                 -> push button kembali normal setelah BTN_FAULT
 """
 
@@ -194,7 +194,7 @@ class ESP32Link:
                 if self.on_ready:
                     self.on_ready()
         elif line == "ERR:BTN_FAULT":
-            print("[WARN] Push button gangguan / kabel putus")
+            print("[WARN] Push button ditekan terus > 5 dtk (nyangkut / korsleting ke GND)")
         elif line.startswith("ERR"):
             print(f"[WARN] ESP32 melaporkan: {line}")
 

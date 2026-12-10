@@ -11,13 +11,15 @@
  * Komponen yang terhubung ke ESP32:
  *   Sensor IR 1 E18-D80NK (Sebelum Palang) -> GPIO32 (Active LOW, INPUT_PULLUP)
  *   Sensor IR 2 E18-D80NK (Setelah Palang) -> GPIO33 (Active LOW, INPUT_PULLUP)
- *   Push Button Manual Schneider XB7NA42   -> GPIO27 (Kontak NC, INPUT_PULLUP)
- *       Wiring: terminal 1 -> GPIO27, terminal 2 -> GND.
- *       Dilepas = LOW (kontak tertutup), ditekan = HIGH. Dibalik di firmware
- *       (BUTTON_IS_NC) sehingga protokol tetap: 1 = ditekan.
- *       Kabel putus/lepas terbaca "ditekan" terus: jika ditekan lebih dari
- *       BUTTON_FAULT_MS, firmware mengirim ERR:BTN_FAULT sekali dan menahan
- *       EVT:BTN:1 sampai tombol terbaca lepas lagi (lalu kirim EVT:BTN_OK).
+ *   Push Button Manual (Kontak NO)         -> GPIO27 (Active LOW, INPUT_PULLUP)
+ *       Wiring: terminal NO 1 -> GPIO27, terminal NO 2 -> GND.
+ *       Dilepas = HIGH (kontak terbuka, ditarik pull-up), ditekan = LOW.
+ *       Protokol: 1 = ditekan. (Tombol NC: ubah BUTTON_IS_NC = true.)
+ *       Tombol nyangkut / kabel korsleting ke GND terbaca "ditekan" terus:
+ *       jika ditekan lebih dari BUTTON_FAULT_MS, firmware mengirim
+ *       ERR:BTN_FAULT sekali dan menahan EVT:BTN:1 sampai tombol terbaca
+ *       lepas lagi (lalu kirim EVT:BTN_OK). Catatan: pada kontak NO, kabel
+ *       putus TIDAK terdeteksi (terbaca "dilepas" seperti normal).
  *       Jika saat boot sudah terbaca ditekan, tekanan itu diabaikan.
  *   Motor Servo Palang (Signal)            -> GPIO13 (PWM 50Hz)
  *   Relay Buzzer Flash 12V (Kontak NO)     -> GPIO26 (Active LOW)
@@ -28,7 +30,7 @@
  *                      LCD:<b1>|<b2>|<b3>|<b4> | LCDCLR
  *   ESP32 -> Mini PC : READY:<nama> | PONG | ST:<ir1>:<ir2>:<btn>
  *                      EVT:IR1:<0|1> | EVT:IR2:<0|1> | EVT:BTN:<0|1> | ERR:<pesan>
- *                      ERR:BTN_FAULT (tombol ditekan > BUTTON_FAULT_MS / kabel putus)
+ *                      ERR:BTN_FAULT (tombol ditekan > BUTTON_FAULT_MS / nyangkut / korsleting)
  *                      EVT:BTN_OK    (tombol kembali normal setelah BTN_FAULT)
  */
 
@@ -56,8 +58,8 @@ const uint32_t SERVO_SETTLE_MS    = 500;     // Waktu servo mencapai posisi sebe
 const bool     SERVO_DETACH_IDLE  = true;    // Lepas sinyal setelah bergerak agar tidak jitter / panas
 const uint32_t IR_DEBOUNCE_MS     = 30;
 const uint32_t BUTTON_DEBOUNCE_MS = 50;
-const bool     BUTTON_IS_NC       = true;    // true = push button NC (XB7NA42), false = NO
-const uint32_t BUTTON_FAULT_MS    = 5000;    // Ditekan terus lebih dari ini = gangguan / kabel putus
+const bool     BUTTON_IS_NC       = false;   // false = push button NO (dipakai sekarang), true = NC
+const uint32_t BUTTON_FAULT_MS    = 5000;    // Ditekan terus lebih dari ini = tombol nyangkut / korsleting
 const uint32_t HEARTBEAT_MS       = 250;     // Interval kirim status ST:...
 const uint32_t PC_TIMEOUT_MS      = 5000;    // Tampilkan peringatan LCD jika Mini PC diam selama ini
 const uint16_t BEEP_GAP_MS        = 80;
@@ -99,7 +101,7 @@ bool updateInput(DebouncedInput &in) {
   return false;
 }
 
-// ── Proteksi Push Button (kabel putus pada kontak NC) ──
+// ── Proteksi Push Button (tombol nyangkut / korsleting; kabel putus jika NC) ──
 bool     buttonFault     = false;  // true = ditekan terus > BUTTON_FAULT_MS, EVT:BTN:1 ditahan
 uint32_t buttonPressedAt = 0;      // Waktu tombol mulai terbaca ditekan (stabil)
 
