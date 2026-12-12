@@ -67,7 +67,7 @@ Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd
                       ┌──────────────────────────────▼───────────────────────────────┐                  ▼
                       │ ESP32 DevKit V1 (firmware/smart_gate_esp32.ino)              │    ┌──────────────────────────────┐
                       │  • Debounce IR & Push Button NC + Deteksi Kabel Putus        │    │ SUPABASE (SALINAN CLOUD)     │
-                      │  • Kontrol Servo PWM 50Hz (Auto-Detach saat Idle)            │    │  • Backup Log & Security     │
+                      │  • Kontrol Servo PWM 50Hz (Sinyal Ditahan)                   │    │  • Backup Log & Security     │
                       │  • Pola Relay Buzzer Non-Blocking (BUZZ / BEEP / ALERT)      │    │  • Kendaraan & Akun Users    │
                       │  • Driver LCD I2C (Auto-Scan Alamat, Diff-Update, Watchdog)  │    │  • Data Portal /register     │
                       └──┬──────────┬───────────┬───────────┬────────────┬───────────┘    └──────────────────────────────┘
@@ -174,7 +174,7 @@ ESP32 DevKit V1 (ESP32-WROOM-32):
   GPIO27               ──────► Terminal 1 Push Button (Kontak NO ke GND, INPUT_PULLUP)
   GPIO18               ──────► Kontak AUTO Selektor ke GND (INPUT_PULLUP, Active LOW; sisi lampu hijau)
   GPIO23               ──────► Kontak MANUAL Selektor ke GND (INPUT_PULLUP, Active LOW; sisi lampu merah)
-  GPIO13               ──────► Signal PWM Motor Servo Palang (50 Hz, 500–2500 µs, Auto-Detach setelah 500 ms)
+  GPIO13               ──────► Signal PWM Motor Servo Palang (50 Hz, 500–2500 µs, sinyal ditahan setelah perintah pertama)
   GPIO26               ──────► IN Modul Relay 1-Channel (Active LOW; Kontak NO menyuplai +12V ke Buzzer Flash AD16-22SM)
   Port USB (Data)      ──────► Port USB Mini PC (komunikasi Serial 115200 baud + suplai 5V ESP32)
 
@@ -215,7 +215,7 @@ Saat `ESP32_PORT = "AUTO"`, Mini PC memindai seluruh port serial dengan USB Vend
 | Format Perintah | Contoh | Fungsi & Perilaku di ESP32 |
 |---|---|---|
 | `PING` | `PING` | Pemeriksaan koneksi & *keepalive* (dikirim Mini PC tiap `1.0 detik`); dibalas `PONG` |
-| `SERVO:<sudut>` | `SERVO:0` | Menggerakkan servo ke sudut `0–180°`, lalu melepas sinyal PWM otomatis setelah `500 ms` (`SERVO_SETTLE_MS`) agar servo tidak bergetar/panas |
+| `SERVO:<sudut>` | `SERVO:0` | Menggerakkan servo ke sudut `0–180°`, sinyal PWM dipertahankan agar servo menahan palang (`SERVO_DETACH_IDLE = false`; servo tidak digerakkan saat boot, baru aktif pada perintah `SERVO:` pertama) |
 | `BUZZ:ON` | `BUZZ:ON` | Menyalakan relay buzzer secara kontinu (dipakai selama palang terbuka dari `open_gate()` hingga `close_gate()`) |
 | `BUZZ:OFF` | `BUZZ:OFF` | Mematikan relay buzzer seketika |
 | `BEEP:<durasi_ms>:<jml>` | `BEEP:100:1` | Membunyikan buzzer pendek sebanyak `<jml>` kali dengan jeda `80 ms` secara *non-blocking* |

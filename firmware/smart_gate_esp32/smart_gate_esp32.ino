@@ -64,8 +64,11 @@ const uint8_t  LCD_COLS           = 20;      // Harus sama dengan LCD_COLS / LCD
 const uint8_t  LCD_ROWS           = 4;
 const uint16_t SERVO_MIN_US       = 500;     // Pulsa 0 derajat  (2.5% duty @50Hz)
 const uint16_t SERVO_MAX_US       = 2500;    // Pulsa 180 derajat (12.5% duty @50Hz)
-const uint32_t SERVO_SETTLE_MS    = 500;     // Waktu servo mencapai posisi sebelum sinyal dilepas
-const bool     SERVO_DETACH_IDLE  = true;    // Lepas sinyal setelah bergerak agar tidak jitter / panas
+const uint32_t SERVO_SETTLE_MS    = 1500;    // Waktu servo mencapai posisi sebelum sinyal dilepas (jika DETACH_IDLE)
+// false = sinyal PWM dipertahankan setelah perintah pertama (sama dengan uji_servo_relay.ino yang terbukti
+// jalan; servo menahan palang). true = sinyal dilepas setelah SERVO_SETTLE_MS: pada ESP32Servo + core 3.x
+// siklus attach/detach berulang bisa membuat servo tidak merespons perintah berikutnya.
+const bool     SERVO_DETACH_IDLE  = false;
 const uint32_t IR_DEBOUNCE_MS     = 30;
 const uint32_t BUTTON_DEBOUNCE_MS = 50;
 const uint32_t MODE_DEBOUNCE_MS   = 100;     // Selektor mode MAN-OFF-AUTO
@@ -416,7 +419,8 @@ void setup() {
 
   // Servo tidak digerakkan saat boot: jika ESP32 reset ketika kendaraan
   // berada di bawah palang, posisi palang dibiarkan hingga Mini PC memberi perintah.
-  ESP32PWM::allocateTimer(0);
+  // Tanpa ESP32PWM::allocateTimer(): library memilih timer sendiri (sama dengan sketch uji servo).
+  // attach() baru dipanggil saat perintah SERVO: pertama, jadi palang tetap diam saat boot.
   gateServo.setPeriodHertz(50);
 
   lcdLines[0] = padLine(" GERBANG KELUAR FT  ");
