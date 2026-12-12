@@ -17,7 +17,7 @@ Komponen Terintegrasi:
   ESP32 (GPIO):
   5. Buzzer Flash AD16-22SM 12V (GPIO26 via Transistor NPN)
   6. Motor Servo Palang (GPIO13)
-  7. LCD I2C 20x4 (SDA: GPIO21, SCL: GPIO22)
+  7. LCD I2C 20x4 (SDA: GPIO4, SCL: GPIO22)
   8. Push Button Manual (GPIO27)
   9. Dual Sensor Infrared E18-D80NK:
      - Sensor IR 1 (Sebelum Palang): GPIO32 (Deteksi Kedatangan / ALPR)

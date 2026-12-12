@@ -7,7 +7,6 @@ menerima status sensor melalui protokol teks per baris (diakhiri '\\n').
 
 Perintah Mini PC -> ESP32:
   PING                       -> dibalas PONG (sekaligus keepalive)
-  STATUS                     -> dibalas ST:<ir1>:<ir2>:<btn>:<mode>
   SERVO:<derajat>            -> putar servo palang (0-180)
   BEEP:<durasi_ms>:<jumlah>  -> bunyi buzzer pendek berulang
   ALERT:<durasi_ms>          -> bunyi alarm panjang

@@ -9,7 +9,7 @@
  *
  *  Board  : ESP32 Dev Module
  *  Library: LiquidCrystal_I2C (sama dengan firmware gerbang)
- *  Pin    : LCD SDA GPIO21, SCL GPIO22 (alamat dicari otomatis, umumnya 0x27 / 0x3F)
+ *  Pin    : LCD SDA GPIO4, SCL GPIO22 (alamat dicari otomatis, umumnya 0x27 / 0x3F)
  *
  *  Protokol (teks per baris '\n', kompatibel dengan firmware gerbang untuk PING/LCD/LCDCLR):
  *   Mini PC -> ESP32 : PING                      -> PONG
@@ -29,7 +29,7 @@
 #include <LiquidCrystal_I2C.h>
 
 #define PIN_RELAY  26
-#define PIN_SDA    21
+#define PIN_SDA    4
 #define PIN_SCL    22
 
 const char    *FW_NAME          = "UJI_LCD_ESP32_V1";

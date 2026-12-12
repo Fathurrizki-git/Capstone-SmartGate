@@ -73,7 +73,7 @@ Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd
                       └──┬──────────┬───────────┬───────────┬────────────┬───────────┘    └──────────────────────────────┘
                          │          │           │           │            │
                        IR 1       IR 2     Push Button    Servo    Relay Buzzer    LCD I2C
-                     (GPIO32)   (GPIO33)   NC (GPIO27)  (GPIO13)    (GPIO26)    (SDA21/SCL22)
+                     (GPIO32)   (GPIO33)   NC (GPIO27)  (GPIO13)    (GPIO26)    (SDA4/SCL22)
 ```
 
 ### Jalur Akses & Aliran Data
@@ -156,7 +156,7 @@ flowchart LR
 | 7 | **Push Button Manual (Kontak NO)** | ESP32 `GPIO27` | Kontak **NO (*Normally Open*)** untuk *manual override* petugas keamanan bagi tamu / kondisi darurat |
 | 8 | **Motor Servo Torsi Tinggi (25kg/Std)** | ESP32 `GPIO13` | Aktuator penggerak palang keluar (PWM `50 Hz`, pulsa `500–2500 µs`; `0°` terbuka, `90°` tertutup) |
 | 9 | **Modul Relay + Buzzer Flash AD16-22SM 12V** | ESP32 `GPIO26` | Relay **Active-LOW** (kontak NO) memutus-sambung daya 12V ke indikator suara & lampu strobo |
-| 10 | **Layar LCD I2C (`16×2` / mendukung `20×4`)** | ESP32 `GPIO21` / `GPIO22` | Modul backpack I2C PCF8574 (`0x27` / `0x3F`) untuk menampilkan instruksi pengendara & status gerbang |
+| 10 | **Layar LCD I2C (`16×2` / mendukung `20×4`)** | ESP32 `GPIO4` (SDA) / `GPIO22` (SCL) | Modul backpack I2C PCF8574 (`0x27` / `0x3F`) untuk menampilkan instruksi pengendara & status gerbang |
 | 11 | **Selektor MAN–OFF–AUTO + 2 Pilot Lamp 12V** | ESP32 `GPIO18` (AUTO) / `GPIO23` (MANUAL) | Memilih mode gerbang; lampu hijau/merah 12V memakai kontak selektor terpisah |
 
 ### Diagram Pinout & Pengkabelan (ESP32 DevKit V1)
@@ -167,7 +167,7 @@ Konfigurasi pin didefinisikan di dalam firmware [`firmware/smart_gate_esp32/smar
 ESP32 DevKit V1 (ESP32-WROOM-32):
   VIN / 5V             ──────► VCC Modul LCD I2C & VCC Sensor IR 1 / IR 2 (E18-D80NK, 5V)
   GND                  ──────► Common GND (LCD, Sensor IR 1 & 2, Terminal 2 Push Button, Modul Relay, Buck Converter Servo)
-  GPIO21 (SDA)         ──────► SDA LCD I2C (alamat dideteksi otomatis: 0x27 / 0x3F / 0x20..0x27 / 0x38..0x3F)
+  GPIO4 (SDA)          ──────► SDA LCD I2C (alamat dideteksi otomatis: 0x27 / 0x3F / 0x20..0x27 / 0x38..0x3F)
   GPIO22 (SCL)         ──────► SCL LCD I2C
   GPIO32               ──────► OUT Sensor IR 1 Sebelum Palang (NPN Open-Collector, Active LOW, INPUT_PULLUP)
   GPIO33               ──────► OUT Sensor IR 2 Setelah Palang (NPN Open-Collector, Active LOW, INPUT_PULLUP)
@@ -215,7 +215,6 @@ Saat `ESP32_PORT = "AUTO"`, Mini PC memindai seluruh port serial dengan USB Vend
 | Format Perintah | Contoh | Fungsi & Perilaku di ESP32 |
 |---|---|---|
 | `PING` | `PING` | Pemeriksaan koneksi & *keepalive* (dikirim Mini PC tiap `1.0 detik`); dibalas `PONG` |
-| `STATUS` | `STATUS` | Meminta laporan status sensor saat ini; dibalas `ST:<ir1>:<ir2>:<btn>` |
 | `SERVO:<sudut>` | `SERVO:0` | Menggerakkan servo ke sudut `0–180°`, lalu melepas sinyal PWM otomatis setelah `500 ms` (`SERVO_SETTLE_MS`) agar servo tidak bergetar/panas |
 | `BUZZ:ON` | `BUZZ:ON` | Menyalakan relay buzzer secara kontinu (dipakai selama palang terbuka dari `open_gate()` hingga `close_gate()`) |
 | `BUZZ:OFF` | `BUZZ:OFF` | Mematikan relay buzzer seketika |
@@ -238,7 +237,6 @@ Saat `ESP32_PORT = "AUTO"`, Mini PC memindai seluruh port serial dengan USB Vend
 | `ERR:BTN_FAULT` | `ERR:BTN_FAULT` | Push Button terbaca tertekan terus `≥ 5000 ms` (tombol nyangkut / korsleting ke GND); event tekan ditahan |
 | `EVT:BTN_OK` | `EVT:BTN_OK` | Push Button kembali normal (lepas) setelah gangguan `BTN_FAULT` |
 | `ERR:LCD_NOT_FOUND` | `ERR:LCD_NOT_FOUND` | LCD I2C belum ditemukan saat boot (firmware otomatis mencoba memindai ulang setiap `10 detik`) |
-| `ERR:UNKNOWN:<cmd>` | `ERR:UNKNOWN:FOO` | Perintah serial tidak dikenali oleh firmware |
 
 ---
 
@@ -936,7 +934,7 @@ journalctl -u smartgate -f                     # Pastikan muncul "[OK] Gerbang k
 | Kamera 1080p patah-patah (`~1–5 fps`) atau lama saat dibuka di Windows | Backend DirectShow mengabaikan format MJPG pada sebagian webcam | Pastikan `CAMERA_BACKEND = "MSMF"` dan `CAMERA_MJPG = True` di `config.py`. |
 | ESP32 selalu dalam `[SIMULASI]` / tidak terdeteksi | Kabel hanya kabel *charge* (tanpa jalur data), driver USB-Serial belum ada, atau port dipakai aplikasi lain | Gunakan kabel USB data, instal driver **CP210x** / **CH340**, tutup *Arduino Serial Monitor*, atau isi `ESP32_PORT` manual (`"COM5"` / `"/dev/ttyUSB0"`). |
 | Muncul `[WARN] Push button ditekan terus > 5 dtk` (`ERR:BTN_FAULT`) | Tombol NO nyangkut, kabel `GPIO27` korsleting ke `GND`, terminal yang dipakai NC (bukan NO), atau firmware masih `BUTTON_IS_NC = true` | Pastikan kabel terpasang di terminal **NO** (saat tombol bebas `GPIO27`–`GND` harus terbuka/tidak tersambung), cek isolasi kabel, dan pastikan `BUTTON_IS_NC = false` di `smart_gate_esp32.ino` lalu upload ulang. |
-| Layar LCD menyala tetapi kosong / kotak-kotak putih | Kontras potensiometer belum pas, kabel SDA/SCL tertukar, atau ukuran `16×2` vs `20×4` belum sesuai | Putar trimpot biru di belakang modul I2C LCD dengan obeng kecil; pastikan `SDA → GPIO21` dan `SCL → GPIO22`. |
+| Layar LCD menyala tetapi kosong / kotak-kotak putih | Kontras potensiometer belum pas, kabel SDA/SCL tertukar, atau ukuran `16×2` vs `20×4` belum sesuai | Putar trimpot biru di belakang modul I2C LCD dengan obeng kecil; pastikan `SDA → GPIO4` dan `SCL → GPIO22`. |
 | Kartu RFID di-tap tetapi tidak terbaca di Windows | Jendela terminal maupun jendela kamera OpenCV sedang tidak fokus (tertutup aplikasi lain) | Di Windows, reader RFID bekerja sebagai *keyboard HID*; klik jendela kamera OpenCV atau terminal `main.py` agar tetap aktif. Untuk produksi tanpa fokus jendela, gunakan Mini PC Linux (`evdev`). |
 | LCD menampilkan `! DATABASE OFFLINE !` | Service PostgreSQL lokal di Mini PC belum menyala atau kredensial `LOCAL_DB_URL` salah | Pastikan service PostgreSQL aktif (`services.msc` di Windows / `sudo systemctl status postgresql` di Linux) dan jalankan `python scripts/setup_local_db.py`. |
 | Dashboard lewat domain menampilkan error `502` / tidak bisa login | `main.py` di Mini PC tidak berjalan (nginx tidak bisa meneruskan ke `:5050`) | Cek `sudo systemctl status smartgate` dan log `journalctl -u smartgate -f` di Mini PC. |

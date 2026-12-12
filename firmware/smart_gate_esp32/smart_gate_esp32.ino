@@ -30,10 +30,10 @@
  *       Lampu pilot 12V memakai kontak selektor yang TERPISAH, tidak lewat ESP32.
  *   Motor Servo Palang (Signal)            -> GPIO13 (PWM 50Hz)
  *   Relay Buzzer Flash 12V (Kontak NO)     -> GPIO26 (Active LOW)
- *   LCD I2C 20x4                           -> SDA GPIO21, SCL GPIO22
+ *   LCD I2C 20x4                           -> SDA GPIO4, SCL GPIO22 (SDA dipindah dari GPIO21)
  *
  * Protokol (teks per baris, 115200 baud) — lihat juga esp32_link.py:
- *   Mini PC -> ESP32 : PING | STATUS | SERVO:<deg> | BEEP:<ms>:<n> | ALERT:<ms> | BUZZ:ON | BUZZ:OFF
+ *   Mini PC -> ESP32 : PING | SERVO:<deg> | BEEP:<ms>:<n> | ALERT:<ms> | BUZZ:ON | BUZZ:OFF
  *                      LCD:<b1>|<b2>|<b3>|<b4> | LCDCLR
  *   ESP32 -> Mini PC : READY:<nama> | PONG | ST:<ir1>:<ir2>:<btn>:<mode>
  *                      EVT:MODE:<mode> (0 = OFF, 1 = AUTO, 2 = MANUAL, 3 = ERROR)
@@ -55,7 +55,7 @@
 #define PIN_MODE_MANUAL 23
 #define PIN_SERVO       13
 #define PIN_RELAY       26
-#define PIN_SDA         21
+#define PIN_SDA         4
 #define PIN_SCL         22
 
 // ── Parameter ────────────────────────────────────
@@ -344,8 +344,6 @@ void handleCommand(String cmd) {
 
   if (cmd == "PING") {
     Serial.println("PONG");
-  } else if (cmd == "STATUS") {
-    sendStatus();
   } else if (cmd.startsWith("SERVO:")) {
     moveServo(cmd.substring(6).toInt());
   } else if (cmd.startsWith("BEEP:")) {
@@ -365,10 +363,8 @@ void handleCommand(String cmd) {
     for (uint8_t r = 0; r < LCD_ROWS; r++) lcdLines[r] = padLine("");
     if (lcd) lcd->clear();
     lcdOverlay = false;
-  } else {
-    Serial.print("ERR:UNKNOWN:");
-    Serial.println(cmd);
   }
+  // Perintah lain diabaikan tanpa balasan: hanya protokol Mini PC (esp32_link.py) yang dilayani
 }
 
 void readSerial() {

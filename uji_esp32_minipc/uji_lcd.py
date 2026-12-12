@@ -447,7 +447,7 @@ def main():
     uji.record("LCD terdeteksi ESP32", "LULUS" if lcd_ok else "GAGAL", f"alamat I2C {info['lcd']}")
     try:
         if not lcd_ok:
-            print("   LCD tidak terdeteksi di bus I2C: cek kabel SDA GPIO21 / SCL GPIO22, catu 5V, dan GND bersama.")
+            print("   LCD tidak terdeteksi di bus I2C: cek kabel SDA GPIO4 / SCL GPIO22, catu 5V, dan GND bersama.")
         elif uji.step_size():
             uji.step_ping()
             uji.step_screens()

@@ -13,7 +13,7 @@ Komponen:
     7. Push Button Manual (GPIO27)
     8. Motor Servo Palang (GPIO13)
     9. Buzzer Flash AD16-22SM 12V via Transistor NPN (GPIO26)
-   10. LCD I2C 20x4 (SDA: GPIO21, SCL: GPIO22)
+   10. LCD I2C 20x4 (SDA: GPIO4, SCL: GPIO22)
 """
 
 import sys

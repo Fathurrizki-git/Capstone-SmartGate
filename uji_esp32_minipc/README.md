@@ -19,7 +19,7 @@ Firmware uji disarankan: satu kali flash bisa menguji **kedua** ukuran (perintah
 dan ESP32 membalas setiap perintah LCD (`OK:LCD:<ms>`) sehingga pengiriman yang hilang langsung terdeteksi.
 
 **Flash firmware uji (Arduino IDE):** buka `uji_lcd_esp32/uji_lcd_esp32.ino`, board **ESP32 Dev Module**,
-library **LiquidCrystal_I2C** (sama dengan firmware gerbang), lalu Upload. Pin: SDA GPIO21, SCL GPIO22.
+library **LiquidCrystal_I2C** (sama dengan firmware gerbang), lalu Upload. Pin: SDA GPIO4, SCL GPIO22.
 Relay buzzer (GPIO26) dikunci ke posisi mati, servo tidak disentuh.
 
 > Setelah selesai menguji, **flash kembali** `firmware/smart_gate_esp32/smart_gate_esp32.ino` agar gerbang berfungsi.
@@ -60,6 +60,6 @@ Hasil akhir: tabel **LULUS / GAGAL** di terminal dan ringkasan di LCD. Kode kelu
 | Tidak ada port USB-Serial | Kabel USB data (bukan kabel daya saja), driver CP210x/CH340 |
 | Port sedang dipakai program lain | Hentikan `main.py` / Live ALPR (PID ditampilkan) |
 | Tidak ada balasan PONG | Firmware belum di-flash, baud bukan 115200 |
-| `LCD TIDAK DITEMUKAN` | Kabel SDA 21 / SCL 22, catu 5V, GND bersama, alamat I2C |
+| `LCD TIDAK DITEMUKAN` | Kabel SDA 4 / SCL 22, catu 5V, GND bersama, alamat I2C |
 | Teks tidak tampil tapi uji lulus | Putar potensiometer kontras di modul I2C |
 | Linux: permission denied | `sudo usermod -aG dialout $USER`, lalu logout/login |
