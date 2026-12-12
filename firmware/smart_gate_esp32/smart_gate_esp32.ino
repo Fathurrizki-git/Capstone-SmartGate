@@ -21,6 +21,11 @@
  *       lepas lagi (lalu kirim EVT:BTN_OK). Catatan: pada kontak NO, kabel
  *       putus TIDAK terdeteksi (terbaca "dilepas" seperti normal).
  *       Jika saat boot sudah terbaca ditekan, tekanan itu diabaikan.
+ *   Selektor Mode MAN-OFF-AUTO (kontak ke GND, Active LOW, INPUT_PULLUP):
+ *       Kontak AUTO   -> GPIO18 (sisi lampu hijau)
+ *       Kontak MANUAL -> GPIO19 (sisi lampu merah)
+ *       Keduanya terbuka = OFF (juga jika kabel putus), keduanya tertutup = ERROR.
+ *       Lampu pilot 12V memakai kontak selektor yang TERPISAH, tidak lewat ESP32.
  *   Motor Servo Palang (Signal)            -> GPIO13 (PWM 50Hz)
  *   Relay Buzzer Flash 12V (Kontak NO)     -> GPIO26 (Active LOW)
  *   LCD I2C 20x4                           -> SDA GPIO21, SCL GPIO22
@@ -28,7 +33,8 @@
  * Protokol (teks per baris, 115200 baud) — lihat juga esp32_link.py:
  *   Mini PC -> ESP32 : PING | STATUS | SERVO:<deg> | BEEP:<ms>:<n> | ALERT:<ms> | BUZZ:ON | BUZZ:OFF
  *                      LCD:<b1>|<b2>|<b3>|<b4> | LCDCLR
- *   ESP32 -> Mini PC : READY:<nama> | PONG | ST:<ir1>:<ir2>:<btn>
+ *   ESP32 -> Mini PC : READY:<nama> | PONG | ST:<ir1>:<ir2>:<btn>:<mode>
+ *                      EVT:MODE:<mode> (0 = OFF, 1 = AUTO, 2 = MANUAL, 3 = ERROR)
  *                      EVT:IR1:<0|1> | EVT:IR2:<0|1> | EVT:BTN:<0|1> | ERR:<pesan>
  *                      ERR:BTN_FAULT (tombol ditekan > BUTTON_FAULT_MS / nyangkut / korsleting)
  *                      EVT:BTN_OK    (tombol kembali normal setelah BTN_FAULT)
@@ -43,6 +49,8 @@
 #define PIN_IR_BEFORE   32
 #define PIN_IR_AFTER    33
 #define PIN_BUTTON      27
+#define PIN_MODE_AUTO   18
+#define PIN_MODE_MANUAL 19
 #define PIN_SERVO       13
 #define PIN_RELAY       26
 #define PIN_SDA         21
@@ -58,6 +66,7 @@ const uint32_t SERVO_SETTLE_MS    = 500;     // Waktu servo mencapai posisi sebe
 const bool     SERVO_DETACH_IDLE  = true;    // Lepas sinyal setelah bergerak agar tidak jitter / panas
 const uint32_t IR_DEBOUNCE_MS     = 30;
 const uint32_t BUTTON_DEBOUNCE_MS = 50;
+const uint32_t MODE_DEBOUNCE_MS   = 100;     // Selektor mode MAN-OFF-AUTO
 const bool     BUTTON_IS_NC       = false;   // false = push button NO (dipakai sekarang), true = NC
 const uint32_t BUTTON_FAULT_MS    = 5000;    // Ditekan terus lebih dari ini = tombol nyangkut / korsleting
 const uint32_t HEARTBEAT_MS       = 250;     // Interval kirim status ST:...
@@ -122,6 +131,35 @@ void updateButton() {
   if (button.stable && !buttonFault && millis() - buttonPressedAt >= BUTTON_FAULT_MS) {
     buttonFault = true;
     Serial.println("ERR:BTN_FAULT");
+  }
+}
+
+// ── Selektor Mode MAN-OFF-AUTO ───────────────────
+// Kode mode harus sama dengan GATE_MODES di esp32_link.py
+const uint8_t GATE_MODE_OFF = 0, GATE_MODE_AUTO = 1, GATE_MODE_MANUAL = 2, GATE_MODE_ERROR = 3;
+uint8_t  gateMode      = GATE_MODE_OFF;
+uint8_t  modeLastRaw   = GATE_MODE_OFF;
+uint32_t modeChangedAt = 0;
+
+uint8_t readMode() {
+  bool autoOn   = digitalRead(PIN_MODE_AUTO) == LOW;
+  bool manualOn = digitalRead(PIN_MODE_MANUAL) == LOW;
+  if (autoOn && manualOn) return GATE_MODE_ERROR;
+  if (autoOn) return GATE_MODE_AUTO;
+  if (manualOn) return GATE_MODE_MANUAL;
+  return GATE_MODE_OFF;
+}
+
+void updateMode() {
+  uint8_t raw = readMode();
+  uint32_t now = millis();
+  if (raw != modeLastRaw) {
+    modeLastRaw = raw;
+    modeChangedAt = now;
+  }
+  if (raw != gateMode && now - modeChangedAt >= MODE_DEBOUNCE_MS) {
+    gateMode = raw;
+    Serial.printf("EVT:MODE:%d\n", gateMode);
   }
 }
 
@@ -295,7 +333,7 @@ bool     pcOnline = false;
 uint32_t lastHeartbeat = 0;
 
 void sendStatus() {
-  Serial.printf("ST:%d:%d:%d\n", irBefore.stable, irAfter.stable, button.stable);
+  Serial.printf("ST:%d:%d:%d:%d\n", irBefore.stable, irAfter.stable, button.stable, gateMode);
 }
 
 void handleCommand(String cmd) {
@@ -371,6 +409,8 @@ void setup() {
   pinMode(PIN_IR_BEFORE, INPUT_PULLUP);
   pinMode(PIN_IR_AFTER, INPUT_PULLUP);
   pinMode(PIN_BUTTON, INPUT_PULLUP);
+  pinMode(PIN_MODE_AUTO, INPUT_PULLUP);
+  pinMode(PIN_MODE_MANUAL, INPUT_PULLUP);
   // Set RELAY_OFF sebelum pinMode OUTPUT agar relay tidak sempat berkontak saat boot
   digitalWrite(PIN_RELAY, RELAY_OFF);
   pinMode(PIN_RELAY, OUTPUT);
@@ -398,6 +438,7 @@ void setup() {
   irBefore.stable = irBefore.lastRaw = readActive(irBefore);
   irAfter.stable  = irAfter.lastRaw  = readActive(irAfter);
   button.stable   = button.lastRaw   = readActive(button);
+  gateMode        = modeLastRaw      = readMode();
   // Tombol sudah terbaca ditekan saat boot: tidak dikirim sebagai EVT:BTN:1 (bukan transisi).
   // Jika terus ditekan, BTN_FAULT terpicu setelah BUTTON_FAULT_MS; tekanan pertama
   // baru diterima setelah tombol terbaca lepas.
@@ -414,6 +455,7 @@ void loop() {
   if (updateInput(irBefore)) Serial.printf("EVT:IR1:%d\n", irBefore.stable);
   if (updateInput(irAfter))  Serial.printf("EVT:IR2:%d\n", irAfter.stable);
   updateButton();
+  updateMode();
 
   updateBuzzer();
   updateServo();

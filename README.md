@@ -157,6 +157,7 @@ flowchart LR
 | 8 | **Motor Servo Torsi Tinggi (25kg/Std)** | ESP32 `GPIO13` | Aktuator penggerak palang keluar (PWM `50 Hz`, pulsa `500–2500 µs`; `0°` terbuka, `90°` tertutup) |
 | 9 | **Modul Relay + Buzzer Flash AD16-22SM 12V** | ESP32 `GPIO26` | Relay **Active-LOW** (kontak NO) memutus-sambung daya 12V ke indikator suara & lampu strobo |
 | 10 | **Layar LCD I2C (`16×2` / mendukung `20×4`)** | ESP32 `GPIO21` / `GPIO22` | Modul backpack I2C PCF8574 (`0x27` / `0x3F`) untuk menampilkan instruksi pengendara & status gerbang |
+| 11 | **Selektor MAN–OFF–AUTO + 2 Pilot Lamp 12V** | ESP32 `GPIO18` (AUTO) / `GPIO19` (MANUAL) | Memilih mode gerbang; lampu hijau/merah 12V memakai kontak selektor terpisah |
 
 ### Diagram Pinout & Pengkabelan (ESP32 DevKit V1)
 
@@ -171,6 +172,8 @@ ESP32 DevKit V1 (ESP32-WROOM-32):
   GPIO32               ──────► OUT Sensor IR 1 Sebelum Palang (NPN Open-Collector, Active LOW, INPUT_PULLUP)
   GPIO33               ──────► OUT Sensor IR 2 Setelah Palang (NPN Open-Collector, Active LOW, INPUT_PULLUP)
   GPIO27               ──────► Terminal 1 Push Button (Kontak NO ke GND, INPUT_PULLUP)
+  GPIO18               ──────► Kontak AUTO Selektor ke GND (INPUT_PULLUP, Active LOW; sisi lampu hijau)
+  GPIO19               ──────► Kontak MANUAL Selektor ke GND (INPUT_PULLUP, Active LOW; sisi lampu merah)
   GPIO13               ──────► Signal PWM Motor Servo Palang (50 Hz, 500–2500 µs, Auto-Detach setelah 500 ms)
   GPIO26               ──────► IN Modul Relay 1-Channel (Active LOW; Kontak NO menyuplai +12V ke Buzzer Flash AD16-22SM)
   Port USB (Data)      ──────► Port USB Mini PC (komunikasi Serial 115200 baud + suplai 5V ESP32)
@@ -187,6 +190,7 @@ Mini PC:
 > - **Sensor IR E18-D80NK:** Umumnya bertipe *NPN open-collector* sehingga aman ditarik ke 3.3V menggunakan `INPUT_PULLUP` internal ESP32. Namun, pastikan diukur terlebih dahulu dengan multimeter saat sensor bebas; jika modul memiliki *pull-up* bawaan ke VCC 5V, pasang pembagi tegangan (mis. `10 kΩ` / `20 kΩ`) atau *logic level shifter*.
 > - **LCD I2C (PCF8574):** Disarankan menggunakan *bidirectional I2C logic level shifter* (3.3V ↔ 5V) pada jalur SDA/SCL karena modul backpack I2C umumnya memiliki resistor *pull-up* ke 5V. Ukuran default yang dikompilasi saat ini adalah **16×2** (`LCD_COLS = 16`, `LCD_ROWS = 2` di `.ino` dan `config.py`); ubah keduanya menjadi `20` dan `4` jika memasang layar 20×4.
 > - **Push Button Kontak NO (`BUTTON_IS_NC = false`):** Saat tombol dilepas, kontak terbuka (`HIGH` karena `INPUT_PULLUP`). Saat ditekan, kontak tertutup ke `GND` (`LOW`). Jika tombol terbaca ditekan terus-menerus melebihi `5000 ms` (`BUTTON_FAULT_MS`) — tombol nyangkut atau kabel korsleting ke `GND` — firmware mengirim `ERR:BTN_FAULT` dan menahan pemicuan buka gerbang palsu hingga tombol kembali lepas (`EVT:BTN_OK`). Catatan: pada kontak NO, **kabel putus tidak terdeteksi** (terbaca sama seperti tombol dilepas). Jika kembali memakai tombol **NC**, ubah `BUTTON_IS_NC = true` pada `smart_gate_esp32.ino`.
+> - **Selektor MAN–OFF–AUTO:** `AUTO` = semua fungsi aktif; `MANUAL` = hanya push button & buka dari dashboard; `OFF` = semua pemicu buka diabaikan (juga jika kabel selektor putus). Proteksi IR 2 tetap aktif di semua posisi. Kontak 12V untuk pilot lamp **tidak boleh** terhubung ke GPIO. Jika selektor dilepas, set `SELECTOR_ENABLED = False` di `config.py`.
 > - **Relay Active-LOW (`RELAY_ACTIVE_LOW = true`):** Jika Anda menggunakan driver transistor NPN (Active-HIGH) alih-alih modul relay Active-LOW, ubah `RELAY_ACTIVE_LOW = false` pada `smart_gate_esp32.ino`.
 
 ### ⚡ Arsitektur Catu Daya Mandiri (PLTS & Distribusi DC)

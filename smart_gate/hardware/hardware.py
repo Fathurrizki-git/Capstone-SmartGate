@@ -16,6 +16,7 @@ Terhubung ke ESP32 (dikendalikan via esp32_link.py):
 5. Motor Servo Palang
 6. Buzzer Flash AD16-22SM 12V
 7. LCD I2C 20x4
+8. Selektor mode MAN-OFF-AUTO
 
 Didesain fleksibel:
 - Berjalan otomatis dengan perangkat keras nyata saat ESP32 terhubung.
@@ -33,6 +34,17 @@ from smart_gate.hardware.esp32_link import ESP32Link
 def _lcd_safe(text: str) -> str:
     """LCD HD44780 hanya mendukung ASCII; '|' dipakai sebagai pemisah baris protokol."""
     return "".join(c if 32 <= ord(c) < 127 and c != '|' else ' ' for c in str(text))
+
+
+def gate_mode(link: ESP32Link) -> str:
+    """
+    Mode gerbang dari selektor: AUTO / MANUAL / OFF / ERROR.
+    AUTO jika selektor tidak dipakai, ESP32 belum pernah terhubung, atau firmware lama.
+    Saat ESP32 terputus, posisi terakhir tetap dipakai.
+    """
+    if not getattr(config, 'SELECTOR_ENABLED', True):
+        return "AUTO"
+    return link.mode or "AUTO"
 
 
 class LCDController:
@@ -82,8 +94,18 @@ class LCDController:
         print(f"{border}\n")
 
     def display_standby(self):
-        """Tampilan standby gerbang keluar."""
-        if self.rows <= 2:
+        """Tampilan standby gerbang keluar (menyesuaikan posisi selektor mode)."""
+        mode = gate_mode(self.link)
+        if mode != "AUTO":
+            title, line3, line4 = {
+                "MANUAL": ("MODE MANUAL", "TEKAN TOMBOL", "UNTUK BUKA PALANG"),
+                "OFF": ("GERBANG NONAKTIF", "SELEKTOR POSISI OFF", "HUBUNGI PETUGAS"),
+            }.get(mode, ("SELEKTOR ERROR", "PERIKSA KABEL MODE", "HUBUNGI PETUGAS"))
+            if self.rows <= 2:
+                self.display(title, line3)
+            else:
+                self.display("GERBANG KELUAR FT", title, line3, line4)
+        elif self.rows <= 2:
             self.display(
                 "GERBANG KELUAR",
                 "SCAN PLAT / RFID"
@@ -228,6 +250,11 @@ class HardwareManager:
     def is_vehicle_at_sensor2(self) -> bool:
         """Cek apakah Sensor IR 2 (setelah palang) mendeteksi kendaraan melintas."""
         return self.esp.connected and self.esp.ir_after
+
+    @property
+    def mode(self) -> str:
+        """Mode gerbang dari selektor fisik (lihat gate_mode)."""
+        return gate_mode(self.esp)
 
     def is_button_pressed(self) -> bool:
         """

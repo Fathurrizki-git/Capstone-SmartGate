@@ -1111,6 +1111,7 @@ body.role-limited .hmi-hit{display:none}
           <div class="hmi-status" aria-live="polite">
             <span class="chip"><span class="hmi-dot" id="hmi-dot-link"></span>Mini PC: <b id="hmi-link">-</b></span>
             <span class="chip"><span class="hmi-dot" id="hmi-dot-esp"></span>ESP32: <b id="hmi-esp">-</b></span>
+            <span class="chip"><span class="hmi-dot" id="hmi-dot-mode"></span>Mode: <b id="hmi-mode">-</b></span>
             <span class="chip"><span class="hmi-dot" id="hmi-dot-db"></span>Database: <b id="hmi-db">-</b></span>
             <span class="chip"><span class="hmi-dot" id="hmi-dot-cloud"></span>Supabase: <b id="hmi-cloud">-</b></span>
             <button type="button" class="btn btn-ghost hmi-sim-toggle admin-only" id="hmi-sim-toggle" aria-pressed="false" aria-controls="hmi-sim">Mode Simulasi</button>
@@ -2557,7 +2558,7 @@ body.role-limited .hmi-hit{display:none}
   var HMI_RESULT_LABEL = {
     DETECTED: 'Plat terbaca', WAIT_RFID: 'Menunggu RFID', MATCH: 'Diterima', AUTO_BOUND: 'Diterima (kartu baru)',
     RFID_MISMATCH: 'RFID tidak cocok', UNREGISTERED: 'Tidak terdaftar', DB_OFFLINE: 'Database offline',
-    RFID_TIMEOUT: 'RFID tidak di-tap', NO_PLATE: 'Plat tidak terbaca', OCR_ERROR: 'OCR gagal', RESCAN: 'Pindai ulang'
+    RFID_TIMEOUT: 'RFID tidak di-tap', NO_PLATE: 'Plat tidak terbaca', OCR_ERROR: 'OCR gagal', RESCAN: 'Pindai ulang', CANCELLED: 'Verifikasi dibatalkan'
   };
   var HMI_COMMAND_LABEL = { CAPTURE: 'capture plat', BEEP: 'tes buzzer', BUZZER_ON: 'nyalakan buzzer', BUZZER_OFF: 'matikan buzzer' };
   var hmi = { timer: null, busy: false, state: null, online: false, error: null, rfidCount: null, rfidUntil: 0, uidUntil: 0, buzzPending: null };
@@ -2618,6 +2619,10 @@ body.role-limited .hmi-hit{display:none}
 
     hmiDot('hmi-dot-esp', !has ? '' : esp.connected ? 'ok' : 'warn');
     hmiText('hmi-esp', !has ? '-' : esp.connected ? 'Terhubung' + (esp.port ? ' (' + esp.port + ')' : '') : 'Simulasi');
+    // Selektor fisik MAN-OFF-AUTO (mode simulasi selalu Auto)
+    var gm = sim ? 'AUTO' : s.gate_mode;
+    hmiDot('hmi-dot-mode', !has || !gm ? '' : gm === 'AUTO' ? 'ok' : gm === 'MANUAL' ? 'warn' : 'bad');
+    hmiText('hmi-mode', (has && { AUTO: 'Auto', MANUAL: 'Manual', OFF: 'Off', ERROR: 'Error' }[gm]) || '-');
     hmiDot('hmi-dot-db', !has ? '' : s.local_db ? 'ok' : 'bad');
     hmiText('hmi-db', !has ? '-' : s.local_db ? 'Online' : 'Offline');
     hmiDot('hmi-dot-cloud', !has || !cloud.enabled ? '' : cloud.online ? 'ok' : 'warn');
@@ -3444,6 +3449,7 @@ body.role-limited .hmi-hit{display:none}
     RFID_TIMEOUT:  { label: 'RFID TIMEOUT',      color: 'var(--orange)' },
     DB_OFFLINE:    { label: 'DATABASE OFFLINE',  color: 'var(--red)' },
     NO_PLATE:      { label: 'PLAT TIDAK TERBACA', color: 'var(--orange)' },
+    CANCELLED:     { label: 'DIBATALKAN',        color: 'var(--orange)' },
     OCR_ERROR:     { label: 'OCR GAGAL',         color: 'var(--red)' }
   };
   var capturePollTimer = null, captureBase = null, captureImgId = -1, captureInFlight = false, captureAvailable = false;

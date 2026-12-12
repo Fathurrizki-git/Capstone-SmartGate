@@ -97,6 +97,7 @@ class SystemStatus:
 
         return {
             "gate_id": self.gate_id,
+            "gate_mode": hw.mode,   # Selektor fisik: AUTO / MANUAL / OFF / ERROR
             "stage": stage,
             "stage_label": STAGES.get(stage, stage),
             "stage_detail": detail,

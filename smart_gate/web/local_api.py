@@ -43,6 +43,16 @@ LOG_KEYS = ("id", "created_at", "plate", "name", "category", "nim_nip", "status"
             "direction", "confidence", "region", "client_uuid")
 
 
+def _mode_block(db, command: str):
+    """Alasan perintah ditolak karena posisi selektor fisik, atau None jika boleh dijalankan."""
+    mode = (db.system_status() or {}).get("gate_mode", "AUTO")
+    if command == "OPEN_GATE" and mode not in ("AUTO", "MANUAL"):
+        return f"Selektor gerbang di posisi {mode}. Putar ke AUTO atau MANUAL untuk membuka palang."
+    if command == "CAPTURE" and mode != "AUTO":
+        return f"Selektor gerbang di posisi {mode}. Capture plat hanya tersedia di mode AUTO."
+    return None
+
+
 def _json_default(obj):
     if isinstance(obj, datetime):
         dt = obj.astimezone(WIB) if obj.tzinfo is not None else obj
@@ -151,6 +161,9 @@ def handle(handler, method: str, path: str, db):
             return send_json(handler, 200, {"ok": True})
         if method == "POST" and path == "/api/gate/open":
             body = _read_json(handler)
+            blocked = _mode_block(db, "OPEN_GATE")
+            if blocked:
+                return send_json(handler, 409, {"error": blocked})
             db.open_gate(user["name"], body.get("reason", ""), body.get("plate", ""))
             return send_json(handler, 200, {"ok": True})
         if method == "GET" and path == "/api/sync":
@@ -165,6 +178,9 @@ def handle(handler, method: str, path: str, db):
             command = str(body.get("command") or "").strip().upper()
             if command not in HMI_COMMANDS:
                 return send_json(handler, 400, {"error": f"Perintah tidak dikenal: {command or '-'}"})
+            blocked = _mode_block(db, command)
+            if blocked:
+                return send_json(handler, 409, {"error": blocked})
             if command == "OPEN_GATE":
                 db.open_gate(user["name"], body.get("reason", "") or "Buka palang via HMI", body.get("plate", ""))
             else:

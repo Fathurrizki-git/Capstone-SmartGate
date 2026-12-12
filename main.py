@@ -94,6 +94,8 @@ class SmartParkingExitGate:
         self._ir1_locked = False     # True = IR 1 diabaikan sampai kendaraan meninggalkan sensor
         self._rescan_pending = False # True = pindai ulang otomatis di putaran berikutnya (tanpa perlu pemicu)
 
+        self._mode = self.hw.mode    # Posisi selektor terakhir yang sudah diproses loop utama
+
         # 5. Inisialisasi Kamera USB (thread terpisah: live stream tetap berjalan saat verifikasi)
         self.camera = CameraStream(
             on_frame=self.stream_server.update_frame if self.stream_server else None
@@ -419,7 +421,10 @@ class SmartParkingExitGate:
         """Perintah dari HMI / dashboard (API lokal): OPEN_GATE, CAPTURE, BEEP, BUZZER_ON, BUZZER_OFF."""
         command = (cmd.get("command") or "OPEN_GATE").upper()
         operator = cmd.get("operator_name") or "Petugas Web"
-        if command == "OPEN_GATE":
+        mode = self.hw.mode
+        if (command == "OPEN_GATE" and mode not in ("AUTO", "MANUAL")) or (command == "CAPTURE" and mode != "AUTO"):
+            print(f"\n[MODE] Perintah {command} dari {operator} diabaikan: selektor di posisi {mode}.")
+        elif command == "OPEN_GATE":
             self.handle_web_remote_override(cmd)
         elif command == "CAPTURE":
             # Diproses di putaran berikutnya seperti tombol SPASI (lewat alur verifikasi normal)
@@ -584,6 +589,30 @@ class SmartParkingExitGate:
         self.hw.lcd.display_standby()
         self.status.set_stage("STANDBY")
 
+    def _update_mode(self) -> str:
+        """Baca selektor MAN-OFF-AUTO; saat berubah, buang pemicu lama & perbarui LCD."""
+        mode = self.hw.mode
+        if mode != self._mode:
+            print(f"\n[MODE] Selektor: {self._mode} -> {mode}")
+            if mode == "ERROR":
+                print("[WARN] Kontak AUTO & MANUAL tertutup bersamaan. Periksa kabel selektor (GPIO18 / GPIO19).")
+            self._mode = mode
+            self._rescan_pending = False
+            self._reset_unreg_session()
+            self.status.set_stage("STANDBY")
+            self.hw.lcd.display_standby()
+        return mode
+
+    def _auto_cancelled(self) -> bool:
+        """True jika selektor dipindah dari AUTO saat verifikasi berjalan (verifikasi dibatalkan)."""
+        mode = self.hw.mode
+        if mode == "AUTO":
+            return False
+        print(f"  [MODE] Verifikasi dibatalkan: selektor dipindah ke {mode}.")
+        self._publish_capture(status="CANCELLED", message=f"Verifikasi dibatalkan, selektor di posisi {mode}")
+        self.hw.lcd.display_standby()
+        return True
+
     def _reset_unreg_session(self):
         self._unreg_counts = {}
         self._unreg_total = 0
@@ -710,6 +739,9 @@ class SmartParkingExitGate:
             cv2.imshow("Smart Parking Gate ALPR - FT Untirta", annotated_disp)
             self._show_for(0.15 if rescan else 0.8)
 
+        if self._auto_cancelled():
+            return
+
         # 2. Ambil Kartu RFID (Cek juga apakah plat sedang menunggu Auto-Bind kartu baru)
         veh_precheck = self.db.lookup_vehicle(plate_text, allow_refresh=not rescan)
         needs_bind = bool(veh_precheck.get("matched") and veh_precheck.get("needs_rfid_bind"))
@@ -776,6 +808,8 @@ class SmartParkingExitGate:
                 print("  [SIMULASI PC] Tekan [SPASI] di jendela kamera untuk simulasi Tap RFID.")
 
             while time.time() - start_wait < timeout:
+                if self._auto_cancelled():
+                    return
                 remaining = int(timeout - (time.time() - start_wait))
                 if needs_bind:
                     self.hw.lcd.display(
@@ -886,6 +920,8 @@ class SmartParkingExitGate:
             "MOHON TUNGGU..."
         )
         time.sleep(0.5)
+        if self._auto_cancelled():
+            return
 
         auth_result = self.db.verify_dual_auth(plate_text, rfid_uid)
         auth_result["confidence"] = conf
@@ -920,6 +956,7 @@ class SmartParkingExitGate:
         print("    2. Tekan tombol [SPASI]/[ENTER] di jendela kamera atau terminal (termasuk SSH Linux)")
         print("  Buka Manual: Tekan [M] (jendela kamera/terminal) atau Push Button (ESP32)")
         print(f"  Status ESP32: {'TERHUBUNG (' + str(self.hw.esp.port) + ')' if self.hw.is_connected else 'BELUM TERHUBUNG (MODE SIMULASI)'}")
+        print(f"  Mode Selektor: {self.hw.mode}")
         print("  Keluar: Tekan [Q] atau Ctrl + C")
         print("=" * 65 + "\n")
 
@@ -970,6 +1007,11 @@ class SmartParkingExitGate:
                     cv2.imshow(window_name, display_frame)
                     key = self._wait_key(25)
 
+                # Selektor MAN-OFF-AUTO: verifikasi plat + RFID hanya di AUTO, buka manual di AUTO & MANUAL
+                mode = self._update_mode()
+                auto_on = mode == "AUTO"
+                manual_on = mode in ("AUTO", "MANUAL")
+
                 # 3. Cek Pemicu: Spasi ditekan di Terminal VSCode / Jendela Kamera ATAU Sensor IR 1
                 ir_raw = self.hw.is_vehicle_at_sensor1()
                 if not ir_raw and self.hw.is_connected:
@@ -979,9 +1021,14 @@ class SmartParkingExitGate:
                     self._ir1_locked = False
                     if self._unreg_total:
                         self._reset_unreg_session()
-                ir_triggered = ir_raw and not self._ir1_locked
+                ir_triggered = auto_on and ir_raw and not self._ir1_locked
                 hmi_operator = self.remote_trigger
                 space_triggered = (key == ord(' ') or key == 13 or self.terminal_trigger or bool(hmi_operator))
+                if space_triggered and not auto_on:
+                    print(f"[MODE] Capture plat diabaikan: selektor di posisi {mode}.")
+                    self.terminal_trigger = False
+                    self.remote_trigger = None
+                    space_triggered = False
 
                 # Pindai ulang otomatis (konfirmasi plat tidak terdaftar); batal jika kendaraan sudah pergi
                 rescan = self._rescan_pending
@@ -1018,7 +1065,10 @@ class SmartParkingExitGate:
                 # 4. Cek Pemicu Tombol Keyboard [M] atau Tombol Push Button Fisik
                 if (key == ord('m') or key == ord('M')) or self.terminal_manual or self.hw.is_button_pressed():
                     self.terminal_manual = False
-                    self.handle_manual_override()
+                    if manual_on:
+                        self.handle_manual_override()
+                    else:
+                        print(f"[MODE] Buka manual diabaikan: selektor di posisi {mode}.")
 
                 # 5. Cek Tombol Keluar [Q] atau ESC
                 if key == ord('q') or key == ord('Q') or key == 27 or self.terminal_quit:
@@ -1029,7 +1079,10 @@ class SmartParkingExitGate:
                 scanned_rfid = self.hw.get_scanned_rfid()
                 if scanned_rfid:
                     self.status.mark_rfid(scanned_rfid)
-                    self.process_dual_verification(initial_rfid=scanned_rfid, frame=current_frame)
+                    if auto_on:
+                        self.process_dual_verification(initial_rfid=scanned_rfid, frame=current_frame)
+                    else:
+                        print(f"[MODE] Tap RFID {scanned_rfid} diabaikan: selektor di posisi {mode}.")
 
                 # 7. Pemicu Remote Web: perintah HMI / buka palang dari dashboard (API lokal)
                 #    (dipantau thread sync di background, di sini hanya mengambil antrean tanpa menunggu)

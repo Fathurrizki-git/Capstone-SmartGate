@@ -7,7 +7,7 @@ menerima status sensor melalui protokol teks per baris (diakhiri '\\n').
 
 Perintah Mini PC -> ESP32:
   PING                       -> dibalas PONG (sekaligus keepalive)
-  STATUS                     -> dibalas ST:<ir1>:<ir2>:<btn>
+  STATUS                     -> dibalas ST:<ir1>:<ir2>:<btn>:<mode>
   SERVO:<derajat>            -> putar servo palang (0-180)
   BEEP:<durasi_ms>:<jumlah>  -> bunyi buzzer pendek berulang
   ALERT:<durasi_ms>          -> bunyi alarm panjang
@@ -17,7 +17,9 @@ Perintah Mini PC -> ESP32:
 
 Pesan ESP32 -> Mini PC:
   READY:<nama_firmware>      -> ESP32 baru menyala / reset
-  ST:<ir1>:<ir2>:<btn>       -> heartbeat status (1 = terdeteksi / ditekan)
+  ST:<ir1>:<ir2>:<btn>:<mode> -> heartbeat status (1 = terdeteksi / ditekan)
+  EVT:MODE:<mode>            -> selektor diputar (0 = OFF, 1 = AUTO, 2 = MANUAL, 3 = ERROR);
+                                firmware lama tidak mengirim <mode> (dianggap tanpa selektor)
   EVT:IR1:<0|1>, EVT:IR2:<0|1>, EVT:BTN:<0|1>  -> perubahan status (sudah di-debounce)
   PONG, ERR:<pesan>
   ERR:BTN_FAULT              -> push button (NO) ditekan terus / nyangkut / korsleting; EVT:BTN:1 ditahan
@@ -43,6 +45,9 @@ KNOWN_USB_VIDS = {
     0x303A: "Espressif USB",
 }
 
+# Kode mode selektor MAN-OFF-AUTO dari firmware (ERROR = kedua kontak tertutup bersamaan)
+GATE_MODES = {"0": "OFF", "1": "AUTO", "2": "MANUAL", "3": "ERROR"}
+
 
 class ESP32Link:
     """Koneksi serial ke ESP32 dengan thread pembaca status & auto-reconnect."""
@@ -61,6 +66,7 @@ class ESP32Link:
         self.ir_before = False
         self.ir_after = False
         self.button_down = False
+        self.mode = None  # Posisi selektor (GATE_MODES); None = firmware tidak melaporkan selektor
         self._button_presses = 0
 
         self._write_lock = threading.Lock()
@@ -151,7 +157,10 @@ class ESP32Link:
                     if silence >= max(self.heartbeat_timeout * 2.5, 5.0):
                         print(f"[WARN] ESP32 pada {self.port} tidak merespons > {silence:.1f}s. Mencoba hubungkan ulang...")
                         self._close()
-            except (serial.SerialException, OSError, AttributeError) as e:
+            except (serial.SerialException, OSError, AttributeError, TypeError, ValueError) as e:
+                # TypeError/ValueError: port ditutup thread lain (cleanup) saat readline() berjalan
+                if self._stop.is_set():
+                    break
                 print(f"[WARN] Koneksi ESP32 terputus: {e}")
                 self._close()
 
@@ -166,6 +175,7 @@ class ESP32Link:
                 self.ir_before = parts[1] == "1"
                 self.ir_after = parts[2] == "1"
                 self.button_down = parts[3] == "1"
+                self.mode = GATE_MODES.get(parts[4], self.mode) if len(parts) >= 5 else None
         elif line == "EVT:BTN_OK":
             print("[OK] Push button normal kembali")
         elif line.startswith("EVT:"):
@@ -173,6 +183,9 @@ class ESP32Link:
             if len(parts) < 3:
                 return
             name, active = parts[1], parts[2] == "1"
+            if name == "MODE":
+                self.mode = GATE_MODES.get(parts[2], self.mode)
+                return
             if name == "IR1":
                 self.ir_before = active
             elif name == "IR2":
