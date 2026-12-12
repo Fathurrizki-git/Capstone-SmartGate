@@ -27,14 +27,17 @@ from smart_gate.hardware import esp32_link as link_mod
 
 resets = []      # Waktu ESP32 mengirim READY (boot) selama uji
 warnings = []    # Pesan ERR:... dari ESP32
+pongs = []       # Balasan PONG = bukti ESP32 MENERIMA perintah dari Mini PC (jalur RX ESP32)
 
 
 def patch_link_logging(link):
-    """Catat READY (reset) & ERR dari ESP32 tanpa mengubah perilaku esp32_link."""
+    """Catat READY (reset), PONG & ERR dari ESP32 tanpa mengubah perilaku esp32_link."""
     original = link._handle_line
 
     def handle(line):
-        if line.startswith("READY:") and not line.startswith("READY:LCD_OK"):
+        if line == "PONG":
+            pongs.append(time.time())
+        elif line.startswith("READY:") and not line.startswith("READY:LCD_OK"):
             resets.append(time.time())
             print(f"    [ESP32] {line}  <-- ESP32 BOOT / RESET")
         elif line.startswith("READY:LCD_OK"):
@@ -136,6 +139,19 @@ def main():
     wait(1.5)            # Beri waktu ESP32 selesai boot (membuka port memicu reset)
     resets.clear()       # Reset karena membuka port tidak dihitung
 
+    # Uji jalur Mini PC -> ESP32: esp32_link mengirim PING tiap 1 dtk, firmware wajib membalas PONG.
+    # "Terhubung" saja belum cukup (bisa hanya karena ESP32 mengirim ST:), jadi PONG dicek terpisah.
+    pongs.clear()
+    print("\n=== 0. JALUR PERINTAH Mini PC -> ESP32 (PING/PONG) ===")
+    wait(3.5)
+    if pongs:
+        print(f"  [OK] ESP32 membalas PONG {len(pongs)}x: perintah dari Mini PC DITERIMA.")
+    else:
+        print("  [MASALAH] ESP32 mengirim status (ST:) tetapi TIDAK membalas PING.")
+        print("            Artinya ESP32 TIDAK MENERIMA perintah: SERVO/BEEP/BUZZ/LCD pasti tidak jalan.")
+        print("            Penyebab umum: kabel/helai menyentuh pin RX0 (GPIO3, di antara GPIO22 dan GPIO21)")
+        print("            atau ada perangkat tersambung ke RX0/TX0. Cabut kabel di sekitar RX0 lalu uji lagi.")
+
     try:
         if run_all or args.buzzer:
             test_buzzer(link)
@@ -151,6 +167,8 @@ def main():
         link.close()
 
     print("\n=== KESIMPULAN ===")
+    if not pongs:
+        print("[MASALAH] Jalur perintah Mini PC -> ESP32 (RX ESP32) mati: ESP32 tidak membalas PING.")
     if resets:
         print(f"[MASALAH] ESP32 ter-reset {len(resets)}x saat uji. Relay/servo membuat catu daya ESP32 drop atau")
         print("          noise dari relay/buzzer 12V. Akibatnya buzzer langsung mati lagi (firmware boot = relay OFF).")
