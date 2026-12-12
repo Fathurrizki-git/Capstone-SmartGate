@@ -531,6 +531,8 @@ body.role-limited .admin-only{display:none!important}
 .rec .rec-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--graygray-500)}
 .rec.live{color:#ff6b6e}
 .rec.live .rec-dot{background:var(--red);box-shadow:0 0 8px rgba(255,56,60,.75);animation:blink 1s steps(2) infinite}
+.rec.nodetect{color:var(--orange)}
+.rec.nodetect .rec-dot{background:var(--orange)}
 @keyframes blink{50%{opacity:0}}
 .det-box{display:none!important}
 .cam-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;align-items:center}
@@ -3374,16 +3376,32 @@ body.role-limited .hmi-hit{display:none}
     return location.origin + '/video_feed';
   }
 
+  // Label di pojok kotak kamera: true = LIVE, false = STANDBY (stream tidak tersambung), 'nodetect' = NOT DETECTED
   function setCamIndicator(isLive) {
     var el = $('#cam-live-indicator');
     if (!el) return;
-    if (isLive) {
+    if (isLive === 'nodetect') {
+      el.className = 'rec nodetect';
+      el.innerHTML = '<span class="rec-dot"></span>NOT DETECTED';
+    } else if (isLive) {
       el.className = 'rec live';
       el.innerHTML = '<span class="rec-dot"></span>LIVE';
     } else {
       el.className = 'rec standby';
       el.innerHTML = '<span class="rec-dot"></span>STANDBY';
     }
+  }
+
+  // Kamera di Mini PC mengirim frame? (dari /status: camera "active" / "not_detected"; null = belum diketahui)
+  var camDetected = null;
+  function readCamStatus(res) {
+    return res.json().then(function (j) { camDetected = !j || j.camera !== 'not_detected'; })
+      .catch(function () { camDetected = true; });   // Server lama tanpa info kamera: anggap aktif
+  }
+  // Stream tersambung: tampilkan LIVE / NOT DETECTED sesuai kondisi kamera
+  function paintCamDetected() {
+    setCamIndicator(camDetected === false ? 'nodetect' : true);
+    setCamStatus(camDetected === false ? 'nodetect' : 'on');
   }
 
   // Satu tombol: "Hentikan" saat stream tampil, "Sambungkan" saat standby/berhenti.
@@ -3411,7 +3429,8 @@ body.role-limited .hmi-hit{display:none}
   }
 
   // Status kamera di kartu Real-Time Camera: hanya "Aktif" / "Tidak Aktif" (warna titik = penyebab)
-  var CAM_STATUS = { on: ['green', 'Aktif'], off: ['red', 'Tidak Aktif'], wait: ['orange', 'Tidak Aktif'], idle: ['graygray-400', 'Tidak Aktif'] };
+  var CAM_STATUS = { on: ['green', 'Aktif'], off: ['red', 'Tidak Aktif'], wait: ['orange', 'Tidak Aktif'], idle: ['graygray-400', 'Tidak Aktif'],
+    nodetect: ['orange', 'Not Detected'] };
   function setCamStatus(kind) {
     var el = $('#cam-status'), st = CAM_STATUS[kind] || CAM_STATUS.off;
     if (el) el.innerHTML = '<span class="live-dot" style="background:var(--' + st[0] + ')"></span>' + st[1];
@@ -3421,8 +3440,7 @@ body.role-limited .hmi-hit{display:none}
     var img = $('#cam-stream');
     if (img) img.hidden = false;
     setCamToggle(true);
-    setCamIndicator(true);
-    setCamStatus('on');
+    paintCamDetected();
   }
 
   // Jaringan lokal: MJPEG push (/video_feed). Server mengirim setiap frame begitu tersedia
@@ -3446,15 +3464,18 @@ body.role-limited .hmi-hit{display:none}
     };
     img.src = baseUrl + '/video_feed?t=' + Date.now();
 
-    // Watchdog: jika server Python berhenti, sambungkan ulang setelah kembali aktif
+    // Watchdog tiap 2 dtk: kondisi kamera (LIVE / NOT DETECTED); jika server Python berhenti,
+    // sambungkan ulang setelah kembali aktif
     streamCheckTimer = setInterval(function () {
       if (state.route !== 'security') return;
-      fetch(baseUrl + '/status?t=' + Date.now(), { cache: 'no-store' }).catch(function () {
+      fetch(baseUrl + '/status?t=' + Date.now(), { cache: 'no-store' }).then(function (res) {
+        return readCamStatus(res).then(function () { if (started && streamActive) paintCamDetected(); });
+      }).catch(function () {
         stopSnapshotLoop();
         isPythonStreamActive = false;
         checkPythonStream();
       });
-    }, 5000);
+    }, 2000);
   }
 
   function startSnapshotLoop(baseUrl) {
@@ -3494,10 +3515,7 @@ body.role-limited .hmi-hit{display:none}
         img.src = tempImg.src;
         img.hidden = false;
         setCamToggle(true);
-
-        setCamIndicator(true);
-
-        setCamStatus('on');
+        paintCamDetected();
 
         if (streamActive) {
           // Minimalkan latency: ambil frame berikutnya secepat mungkin (12ms)
@@ -3518,6 +3536,13 @@ body.role-limited .hmi-hit{display:none}
 
       tempImg.src = snapshotUrl + '?t=' + Date.now();
     }
+
+    // Kondisi kamera (LIVE / NOT DETECTED) juga dipantau di mode snapshot
+    streamCheckTimer = setInterval(function () {
+      if (state.route !== 'security' || !streamActive) return;
+      fetch(cleanBase + '/status?t=' + Date.now(), { cache: 'no-store' })
+        .then(readCamStatus).catch(function () {});
+    }, 2000);
 
     fetchNext();
   }
@@ -3554,7 +3579,8 @@ body.role-limited .hmi-hit{display:none}
       clearTimeout(timeout);
       if (res.ok) {
         isPythonStreamActive = true;
-        setCamStatus('on');
+        await readCamStatus(res);
+        setCamStatus(camDetected === false ? 'nodetect' : 'on');
         startMjpegStream(cleanBase);
         return;
       }

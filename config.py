@@ -72,7 +72,7 @@ ESP32_PORT = "AUTO"          # "AUTO" = deteksi otomatis, atau isi manual: "COM5
 ESP32_BAUD = 115200          # Harus sama dengan SERIAL_BAUD di firmware ESP32
 ESP32_HEARTBEAT_TIMEOUT = 2.0  # ESP32 dianggap terputus jika tidak ada data selama N detik
 
-# ── Selektor Mode MAN-OFF-AUTO (kontak ke GPIO18 = AUTO, GPIO19 = MANUAL di ESP32) ─
+# ── Selektor Mode MAN-OFF-AUTO (kontak ke GPIO18 = AUTO, GPIO23 = MANUAL di ESP32) ─
 #   AUTO   : IR 1 + ALPR + RFID, push button, dan buka dari dashboard aktif
 #   MANUAL : hanya push button & buka dari dashboard
 #   OFF    : semua pemicu buka diabaikan (palang yang sedang terbuka tetap ditutup lewat proteksi IR 2)

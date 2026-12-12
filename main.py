@@ -596,7 +596,7 @@ class SmartParkingExitGate:
         if mode != self._mode:
             print(f"\n[MODE] Selektor: {self._mode} -> {mode}")
             if mode == "ERROR":
-                print("[WARN] Kontak AUTO & MANUAL tertutup bersamaan. Periksa kabel selektor (GPIO18 / GPIO19).")
+                print("[WARN] Kontak AUTO & MANUAL tertutup bersamaan. Periksa kabel selektor (GPIO18 / GPIO23).")
             self._mode = mode
             self._rescan_pending = False
             self._reset_unreg_session()

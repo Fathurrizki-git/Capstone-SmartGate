@@ -14,10 +14,21 @@ from socketserver import ThreadingMixIn
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import cv2
 import numpy as np
+import config
 from smart_gate import PROJECT_ROOT
 from smart_gate.web import local_api
 
 WEB_DASHBOARD_DIR = os.path.join(PROJECT_ROOT, "web_dashboard")
+
+# Kamera dianggap tidak terdeteksi jika tidak ada frame baru selama ini (detik):
+# webcam belum terbuka, dipakai aplikasi lain, atau kabel USB tercabut saat berjalan.
+CAMERA_STALE_SECONDS = 3.0
+
+
+def _capture_paths():
+    """Lokasi file snapshot terakhir (citra + metadata) agar tetap tampil setelah main.py restart."""
+    out = config.OUTPUT_DIR if os.path.isabs(config.OUTPUT_DIR) else os.path.join(PROJECT_ROOT, config.OUTPUT_DIR)
+    return os.path.join(out, "last_capture.jpg"), os.path.join(out, "last_capture.json")
 
 
 def get_local_ip():
@@ -72,6 +83,48 @@ class StreamHub:
                 self.capture_info = {"id": self.capture_info.get("id", 0) + 1, "ts": time.time(), **info}
             elif self.capture_jpeg is not None:
                 self.capture_info = {**self.capture_info, **info}
+            else:
+                return
+            saved_info = dict(self.capture_info)
+        self._save_capture(jpeg, saved_info)
+
+    def _save_capture(self, jpeg, info):
+        """Simpan snapshot terakhir ke disk (jpeg=None = hanya metadata). Tulis ke file sementara lalu
+        os.replace agar file tidak setengah jadi bila listrik padam saat menulis."""
+        try:
+            jpg_path, info_path = _capture_paths()
+            os.makedirs(os.path.dirname(jpg_path), exist_ok=True)
+            if jpeg is not None:
+                with open(jpg_path + ".tmp", "wb") as f:
+                    f.write(jpeg)
+                os.replace(jpg_path + ".tmp", jpg_path)
+            with open(info_path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(info, f, default=str)
+            os.replace(info_path + ".tmp", info_path)
+        except Exception as e:
+            print(f"[WARN] Gagal menyimpan snapshot terakhir ke disk: {e}")
+
+    def load_capture(self):
+        """Muat snapshot terakhir dari disk saat server mulai (citra + data deteksi sebelum restart)."""
+        try:
+            jpg_path, info_path = _capture_paths()
+            if not os.path.exists(jpg_path):
+                return
+            with open(jpg_path, "rb") as f:
+                jpeg = f.read()
+            info = {}
+            if os.path.exists(info_path):
+                with open(info_path, encoding="utf-8") as f:
+                    info = json.load(f)
+            if not jpeg or not isinstance(info, dict):
+                return
+            info.setdefault("ts", os.path.getmtime(jpg_path))
+            with self._capture_lock:
+                if self.capture_jpeg is None:
+                    self.capture_jpeg = jpeg
+                    self.capture_info = {**info, "id": int(info.get("id") or 1)}
+        except Exception as e:
+            print(f"[WARN] Gagal memuat snapshot terakhir: {e}")
 
     def get_capture(self):
         with self._capture_lock:
@@ -124,8 +177,16 @@ class StreamHub:
             except Exception:
                 pass
 
-    def get_jpeg(self):
+    def camera_active(self) -> bool:
+        """True jika kamera mengirim frame dalam CAMERA_STALE_SECONDS terakhir."""
         with self.cond:
+            return self.latest_jpeg is not None and time.time() - self.last_update < CAMERA_STALE_SECONDS
+
+    def get_jpeg(self):
+        """Frame terbaru, atau None jika kamera tidak terdeteksi (frame lama tidak ditampilkan membeku)."""
+        with self.cond:
+            if self.latest_jpeg is None or time.time() - self.last_update >= CAMERA_STALE_SECONDS:
+                return None
             return self.latest_jpeg
 
     def wait_next(self, last_id, timeout=1.0):
@@ -135,14 +196,14 @@ class StreamHub:
             return self.frame_id, self.latest_jpeg
 
     def get_standby_placeholder(self):
-        """Buat gambar standby JPEG jika belum ada frame kamera yang masuk."""
+        """Gambar pengganti JPEG saat kamera tidak terdeteksi (tidak ada frame baru)."""
         if self._placeholder_jpeg is None:
             h, w = 480, 640
             img = np.zeros((h, w, 3), dtype=np.uint8)
             img[:] = (18, 12, 6)
             cv2.rectangle(img, (20, 20), (w - 20, h - 20), (55, 31, 26), 2)
             cv2.putText(img, "SMART PARKING GATE FT UNTIRTA", (70, 210), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
-            cv2.putText(img, "KAMERA ALPR STANDBY...", (180, 260), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (44, 217, 255), 1)
+            cv2.putText(img, "CAMERA NOT DETECTED", (192, 262), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (71, 181, 255), 2)
             ret, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])
             self._placeholder_jpeg = buf.tobytes() if ret else b''
         return self._placeholder_jpeg
@@ -193,7 +254,9 @@ class MJPEGHandler(BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Headers', '*')
             self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
             self.end_headers()
-            self.wfile.write(b'{"status":"ok","camera":"active"}')
+            # camera: "active" = frame kamera mengalir, "not_detected" = dashboard menampilkan NOT DETECTED
+            cam = "active" if GLOBAL_HUB.camera_active() else "not_detected"
+            self.wfile.write(json.dumps({"status": "ok", "camera": cam}).encode('utf-8'))
             return
 
         # 1b. Hasil snapshot sistem (capture + deteksi plat terakhir): /capture/info (JSON) & /capture (JPEG)
@@ -258,10 +321,13 @@ class MJPEGHandler(BaseHTTPRequestHandler):
                 self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 last_id = -1
                 while True:
-                    # Tunggu frame baru dari kamera (push instan); timeout 1 dtk agar placeholder tetap terkirim
+                    # Tunggu frame baru dari kamera (push instan); timeout 1 dtk agar gambar
+                    # "CAMERA NOT DETECTED" tetap terkirim tiap detik saat kamera tidak mengirim frame
                     frame_id, jpeg = GLOBAL_HUB.wait_next(last_id, timeout=1.0)
-                    if frame_id == last_id and jpeg:
-                        continue
+                    if frame_id == last_id:
+                        if GLOBAL_HUB.camera_active():
+                            continue
+                        jpeg = None
                     last_id = frame_id
                     if not jpeg:
                         jpeg = GLOBAL_HUB.get_standby_placeholder()
@@ -329,6 +395,7 @@ class VideoStreamServer:
         self.server_thread = None
 
     def start(self):
+        GLOBAL_HUB.load_capture()
         try:
             self.server = ThreadedHTTPServer((self.host, self.port), MJPEGHandler)
             self.server_thread = threading.Thread(target=self.server.serve_forever, daemon=True)

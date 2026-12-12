@@ -23,7 +23,9 @@
  *       Jika saat boot sudah terbaca ditekan, tekanan itu diabaikan.
  *   Selektor Mode MAN-OFF-AUTO (kontak ke GND, Active LOW, INPUT_PULLUP):
  *       Kontak AUTO   -> GPIO18 (sisi lampu hijau)
- *       Kontak MANUAL -> GPIO19 (sisi lampu merah)
+ *       Kontak MANUAL -> GPIO23 (sisi lampu merah)
+ *       Kabel panjang: tambah pull-up eksternal 3,9-4,7 kOhm ke 3V3 di tiap pin (pull-up
+ *       internal ~45 kOhm terlalu lemah) dan pasang ferrule/solder di ujung kabel serabut.
  *       Keduanya terbuka = OFF (juga jika kabel putus), keduanya tertutup = ERROR.
  *       Lampu pilot 12V memakai kontak selektor yang TERPISAH, tidak lewat ESP32.
  *   Motor Servo Palang (Signal)            -> GPIO13 (PWM 50Hz)
@@ -50,7 +52,7 @@
 #define PIN_IR_AFTER    33
 #define PIN_BUTTON      27
 #define PIN_MODE_AUTO   18
-#define PIN_MODE_MANUAL 19
+#define PIN_MODE_MANUAL 23
 #define PIN_SERVO       13
 #define PIN_RELAY       26
 #define PIN_SDA         21
