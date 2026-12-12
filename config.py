@@ -111,6 +111,9 @@ SYNC_INTERVAL = 10           # Interval sinkronisasi database lokal <-> Supabase
 
 # ── Halaman HMI (status gerbang real-time) ─────────
 # Dibaca dashboard lewat GET /api/system/status (API lokal Mini PC)
+LOG_BUFFER_LINES = 1000      # Jumlah baris output main.py terakhir yang ditampilkan halaman System Log (disimpan di memori)
+LOG_HISTORY_DIR = "logs/system"  # Riwayat peringatan & error System Log (1 file per hari, relatif ke folder proyek)
+LOG_HISTORY_DAYS = 90        # Riwayat lebih lama dari ini dihapus otomatis saat main.py dimulai (0 = simpan selamanya)
 GATE_ID = "EXIT-1"           # ID gerbang di snapshot status (nanti gerbang masuk memakai ID lain)
 
 # ── Database Cloud (Supabase) — Salinan Cloud & Registrasi Mandiri (/register) ──

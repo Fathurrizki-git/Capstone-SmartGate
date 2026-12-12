@@ -17,6 +17,8 @@ Endpoint (semua kecuali /api/login wajib header  Authorization: Bearer <token>):
   GET  /api/sync                                          -> status database lokal & sinkronisasi Supabase
   GET  /api/system/status                                 -> kondisi gerbang saat ini untuk halaman HMI
                                                              (sensor, palang, LCD, tahap proses, koneksi)
+  GET  /api/system/logs?after=<id>                       -> {lines, last_id, reset, capacity}: output terminal main.py (ADMIN)
+  GET  /api/system/history?date=YYYY-MM-DD               -> {date, today, dates, entries}: riwayat peringatan & error (ADMIN)
   POST /api/system/command   {command, reason?, plate?}   -> perintah HMI: OPEN_GATE / CAPTURE / BEEP / BUZZER_ON / BUZZER_OFF
   GET  /api/camera                                        -> {camera: {opened, name, autofocus, focus, min, max, step, supported}}
   POST /api/camera/focus     {autofocus, focus?}          -> ubah fokus (disimpan ke camera_settings.json)
@@ -29,6 +31,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse, parse_qs
 from smart_gate.database.local_db import LocalDBError
 from smart_gate.system_status import HMI_COMMANDS
+from smart_gate import system_log
 
 WIB = timezone(timedelta(hours=7))
 
@@ -150,6 +153,20 @@ def handle(handler, method: str, path: str, db):
                                          "/api/camera/focus", "/api/camera/refresh") \
                 and str(user.get("role") or "").upper() != "ADMIN":
             return send_json(handler, 403, {"error": "Akses ditolak: fitur ini hanya untuk akun ADMIN."})
+        if method == "GET" and path in ("/api/system/logs", "/api/system/history") \
+                and str(user.get("role") or "").upper() != "ADMIN":
+            return send_json(handler, 403, {"error": "Akses ditolak: fitur ini hanya untuk akun ADMIN."})
+        if method == "GET" and path == "/api/system/history":
+            today = datetime.now().strftime("%Y-%m-%d")   # Tanggal lokal Mini PC (sama dengan nama file riwayat)
+            day = query.get("date", [today])[0] or today
+            return send_json(handler, 200, {"date": day, "today": today, "dates": system_log.history.dates(),
+                                            "entries": system_log.history.read(day)})
+        if method == "GET" and path == "/api/system/logs":
+            try:
+                after = max(0, int(query.get("after", ["0"])[0]))
+            except ValueError:
+                after = 0
+            return send_json(handler, 200, system_log.buffer.since(after))
         if method == "POST" and path == "/api/vehicles":
             body = _read_json(handler)
             row = db.save_vehicle(body, vehicle_id=body.get("id") or None)

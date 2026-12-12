@@ -22,6 +22,7 @@
   --cyan:#2cd9ff;
   --green:#01b574;
   --orange:#ffb547;
+  --yellow:#ffd84d;
   --bg:#060b26;
   --nav-item:#1a1f37;
   --line:rgba(226,232,240,.10);
@@ -216,9 +217,11 @@ h1,h2,h3,p{margin:0}
    ========================================================== */
 .sidebar{position:fixed;top:10px;left:10px;bottom:10px;width:264px;z-index:40;display:flex;flex-direction:column;padding:16px 18px;border-radius:20px;
   background:linear-gradient(127deg,rgba(6,11,38,.94) 0%,rgba(26,31,55,.55) 100%);backdrop-filter:blur(60px);-webkit-backdrop-filter:blur(60px);
-  transition:transform .25s ease}
+  transition:transform .25s ease;overflow-y:auto;scrollbar-width:none}
+.sidebar::-webkit-scrollbar{display:none}
 .sb-brand{display:flex;align-items:center;gap:13px;padding:0 4px}
-.sb-divider{height:1px;margin:24px 0 22px;background:linear-gradient(90deg,rgba(224,225,226,0) 0%,rgba(224,225,226,.7) 50%,rgba(224,225,226,.16) 100%)}
+.sidebar > *{flex-shrink:0}   /* isi sidebar tidak menyusut saat layar pendek (sidebar bergulir) */
+.sb-divider{height:1px;margin:16px 0 14px;background:linear-gradient(90deg,rgba(224,225,226,0) 0%,rgba(224,225,226,.7) 50%,rgba(224,225,226,.16) 100%)}
 .nav{display:flex;flex-direction:column;gap:6px}
 .nav a{display:flex;align-items:center;gap:14px;height:54px;padding:0 16px;border-radius:15px;font-weight:500;color:#fff;transition:background .2s}
 .nav a .nav-ic{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:12px;background:var(--nav-item);color:var(--blue);transition:background .2s,color .2s}
@@ -231,10 +234,10 @@ h1,h2,h3,p{margin:0}
 .nav a.active .chart-ic-white{display:inline-block}
 .nav .badge{margin-left:auto}
 .badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:var(--red);color:#fff;font-size:11px;font-weight:700}
-.sb-footer{margin-top:auto;display:flex;flex-direction:column;gap:12px}
-.help-card{padding:18px;border-radius:18px;background:radial-gradient(circle at 20% 0%,rgba(0,117,255,.9),rgba(0,117,255,.25) 70%),#0b1033;overflow:hidden;position:relative}
-.help-card h4{margin:10px 0 4px;font-size:14px}
-.help-card p{font-size:12px;color:rgba(255,255,255,.8)}
+.sb-footer{margin-top:auto;padding-top:16px;display:flex;flex-direction:column;gap:12px}
+.help-card{padding:14px 18px;border-radius:18px;background:radial-gradient(circle at 20% 0%,rgba(0,117,255,.9),rgba(0,117,255,.25) 70%),#0b1033;overflow:hidden;position:relative}
+.help-card h4{margin:8px 0 3px;font-size:14px}
+.help-card p{font-size:12px;color:rgba(255,255,255,.8);margin-bottom:8px}
 .help-card .hc-ic{display:inline-flex;width:34px;height:34px;border-radius:12px;background:#fff;color:var(--blue);align-items:center;justify-content:center}
 .user-chip{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:15px;background:rgba(26,31,55,.6)}
 .avatar{width:34px;height:34px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;background:linear-gradient(135deg,var(--blue),var(--cyan))}
@@ -414,6 +417,8 @@ body.role-limited .admin-only{display:none!important}
 .tn-input:focus{border-color:var(--blue)}
 .tn-input option{background:#0b1033;color:#fff}
 .tn-input::-webkit-calendar-picker-indicator{cursor:pointer;opacity:.7}
+.tn-input{user-select:none}
+.tn-input::-webkit-datetime-edit-day-field:focus,.tn-input::-webkit-datetime-edit-month-field:focus,.tn-input::-webkit-datetime-edit-year-field:focus{background:transparent;color:inherit}
 .tn-now{border:0;border-radius:12px;background:transparent;color:var(--graygray-400);font:500 13px var(--font);padding:8px 12px;cursor:pointer;transition:background .15s,color .15s}
 .tn-now:hover{color:#fff}
 .tn-now.active{background:var(--blue);color:#fff;cursor:default}
@@ -490,6 +495,28 @@ body.role-limited .admin-only{display:none!important}
 .notif-summary-item{transition:transform .15s,background .15s,border-color .15s}
 .notif-summary-item:hover{transform:translateX(3px);background:rgba(255,255,255,.09)!important;border-color:rgba(44,217,255,.3)!important}
 .empty-state{text-align:center;padding:36px 12px;color:var(--graygray-400)}
+
+/* system log (output terminal main.py) */
+.syslog{height:min(62vh,640px);overflow:auto;background:rgba(6,11,38,.6);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:12px 0;font:12.5px/1.65 ui-monospace,Consolas,'Courier New',monospace;color:var(--graygray-300)}
+.syslog .ln{display:flex;gap:14px;padding:0 16px}
+.syslog .ln:hover{background:rgba(255,255,255,.035)}
+.syslog .ln time{flex-shrink:0;color:var(--graygray-500)}
+.syslog .ln span{white-space:pre-wrap;word-break:break-word;min-width:0}
+.syslog .ln.ok span{color:var(--green)}
+.syslog .ln.warn span{color:var(--yellow)}
+.syslog .ln.err span{color:var(--red)}
+.syslog .empty-state{font-family:var(--font)}
+/* riwayat peringatan & error */
+.slh-wrap{height:min(62vh,640px);overflow:auto}
+.slh-table{min-width:0}
+.slh-table tbody tr{cursor:default}
+.slh-table td{vertical-align:top;padding:12px}
+.slh-table td:first-child{width:170px;color:var(--graygray-400)}
+.slh-table td.msg{white-space:pre-wrap;word-break:break-word;font:12.5px/1.6 ui-monospace,Consolas,'Courier New',monospace}
+.slh-table td.msg.warn{color:var(--yellow)}
+.slh-table td.msg.err{color:var(--red)}
+.slh-table details summary{cursor:pointer}
+.slh-table details pre{margin:8px 0 0;white-space:pre-wrap;font:inherit;opacity:.85}
 .empty-state .ic{color:var(--green);margin-bottom:8px}
 
 /* camera */
@@ -585,6 +612,8 @@ body.modal-open{overflow:hidden}
 :root{--hmi-logo:url("data:image/png;base64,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")}
 .hmi-logo-ic{display:inline-block;width:15px;height:15px;background:currentColor;-webkit-mask:var(--hmi-logo) center/contain no-repeat;mask:var(--hmi-logo) center/contain no-repeat}
 .hmi-title{display:flex;align-items:center;gap:12px}
+/* Ikon judul kartu (kotak biru seperti logo HMI) */
+.title-ic{width:44px;height:44px;flex-shrink:0;border-radius:14px;background:var(--blue);color:#fff;display:inline-flex;align-items:center;justify-content:center}
 .hmi-title .hmi-logo-ic{width:44px;height:44px;padding:9px;border-radius:14px;background:var(--blue);-webkit-mask:none;mask:none;display:inline-flex;align-items:center;justify-content:center}
 .hmi-title .hmi-logo-ic::before{content:'';width:100%;height:100%;background:#fff;-webkit-mask:var(--hmi-logo) center/contain no-repeat;mask:var(--hmi-logo) center/contain no-repeat}
 .hmi-strobe{fill:rgba(255,56,60,0);transition:fill .2s}
@@ -762,14 +791,15 @@ body.role-limited .hmi-hit{display:none}
       <a href="/trendline" data-route="trendline"><span class="nav-ic"><img src="img/chart_blue.svg" width="15" height="15" alt="" class="ic chart-ic-blue" style="vertical-align:middle;object-fit:contain"><img src="img/chart.svg" width="15" height="15" alt="" class="ic chart-ic-white" style="vertical-align:middle;object-fit:contain"></span>Trendline</a>
       <a href="/vehicle-log" data-route="vehicle-log"><span class="nav-ic" data-icon="car" data-size="15"></span>Vehicle Log</a>
       <a href="/vehicles" data-route="vehicles" class="admin-only"><span class="nav-ic" data-icon="user" data-size="15"></span>Registered Vehicles</a>
-      <a href="/security" data-route="security" class="admin-only"><span class="nav-ic" data-icon="shield" data-size="15"></span>Security Notification<span class="badge js-unread" hidden>0</span></a>
+      <a href="/security" data-route="security" class="admin-only"><span class="nav-ic" data-icon="shield" data-size="15"></span>Security<span class="badge js-unread" hidden>0</span></a>
       <a href="/hmi" data-route="hmi"><span class="nav-ic"><span class="hmi-logo-ic" aria-hidden="true"></span></span>HMI</a>
+      <a href="/system-log" data-route="system-log" class="admin-only"><span class="nav-ic" data-icon="terminal" data-size="15"></span>System Log</a>
     </nav>
     <div class="sb-footer">
       <div class="help-card admin-only">
         <span class="hc-ic" data-icon="camera" data-size="16"></span>
         <h4>Registrasi Civitas</h4>
-        <p style="margin-bottom:10px">Daftar kilat kendaraan civitas di gerbang keluar.</p>
+        <p>Daftar kilat kendaraan civitas di gerbang keluar.</p>
         <div style="display:flex;gap:6px">
           <button type="button" class="btn" id="sb-btn-quickreg" style="flex:1;background:#fff;color:var(--bg);padding:7px 10px;font-size:11px;border-radius:10px">Quick Registration</button>
         </div>
@@ -863,9 +893,12 @@ body.role-limited .hmi-hit{display:none}
     <section class="view" data-view="trendline" hidden>
       <div class="card">
         <div class="card-head">
-          <div>
-            <div class="card-title">Trendline</div>
-            <div class="card-sub" id="trend-sub">Arus kendaraan</div>
+          <div class="hmi-title">
+            <span class="title-ic"><img src="img/chart.svg" width="24" height="24" alt=""></span>
+            <div>
+              <div class="card-title">Trendline</div>
+              <div class="card-sub" id="trend-sub">Arus kendaraan</div>
+            </div>
           </div>
           <div class="trend-ctrl">
             <div class="trend-nav" role="group" aria-label="Pilih periode trendline">
@@ -897,9 +930,12 @@ body.role-limited .hmi-hit{display:none}
     <section class="view" data-view="vehicle-log" hidden>
       <div class="card">
         <div class="card-head">
-          <div>
-            <div class="card-title">Vehicle Log</div>
-            <div class="card-sub"><img src="img/circle.svg" width="15" height="15" alt="" class="ic" style="vertical-align:middle" onerror="this.outerHTML='<span data-icon=\'checkCircle\' data-size=\'15\' class=\'up\'></span>'"><span>Total <b id="vl-today">0</b> Vehicle Today</span></div>
+          <div class="hmi-title">
+            <span class="title-ic" data-icon="car" data-size="24"></span>
+            <div>
+              <div class="card-title">Vehicle Log</div>
+              <div class="card-sub"><img src="img/circle.svg" width="15" height="15" alt="" class="ic" style="vertical-align:middle" onerror="this.outerHTML='<span data-icon=\'checkCircle\' data-size=\'15\' class=\'up\'></span>'"><span>Total <b id="vl-today">0</b> Vehicle Today</span></div>
+            </div>
           </div>
           <button type="button" class="btn btn-green" id="export-csv"><img src="img/CSV-element-1.png" width="20" height="20" alt="" style="vertical-align:middle;object-fit:contain" onerror="this.style.display='none'"><span>Export CSV</span></button>
         </div>
@@ -938,6 +974,56 @@ body.role-limited .hmi-hit{display:none}
         <div class="pager">
           <span id="vl-info">-</span>
           <div class="pages" id="vl-pages"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SYSTEM LOG (output terminal main.py, khusus ADMIN) ================= -->
+    <section class="view" data-view="system-log" hidden>
+      <div class="card">
+        <div class="card-head">
+          <div class="hmi-title"><span class="title-ic" data-icon="terminal" data-size="24"></span><div class="card-title" id="sl-title">System Log</div></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-ghost" id="sl-history" aria-pressed="false"></button>
+            <button type="button" class="btn btn-ghost" id="sl-download"><span data-icon="download" data-size="15"></span>Unduh .txt</button>
+          </div>
+        </div>
+        <div id="sl-live">
+        <div class="toolbar">
+          <div class="input sm"><span data-icon="search" data-size="16" class="muted"></span><input type="search" id="sl-q" placeholder="Cari teks log..." aria-label="Cari log"></div>
+          <select class="select" id="sl-level" aria-label="Filter level log">
+            <option value="ALL">Semua Log</option>
+            <option value="WARN">Peringatan &amp; Error</option>
+            <option value="ERR">Error saja</option>
+          </select>
+          <button type="button" class="btn btn-ghost" id="sl-reset">Reset</button>
+        </div>
+        <div class="syslog" id="sl-box" role="log" aria-label="Log sistem Mini PC" tabindex="0"></div>
+        <div class="pager"><span id="sl-info">-</span></div>
+        </div>
+
+        <!-- Riwayat peringatan & error (file per hari di Mini PC), menggantikan isi kotak saat tombol Riwayat ditekan -->
+        <div id="sl-hist" hidden>
+          <div class="toolbar">
+            <div class="trend-nav" role="group" aria-label="Pilih tanggal riwayat">
+              <button type="button" class="tn-arrow" id="slh-prev" aria-label="Hari sebelumnya" title="Hari sebelumnya"><span data-icon="chevL" data-size="16"></span></button>
+              <input type="date" class="tn-input" id="slh-date" aria-label="Pilih tanggal riwayat">
+              <button type="button" class="tn-arrow" id="slh-next" aria-label="Hari berikutnya" title="Hari berikutnya"><span data-icon="chevR" data-size="16"></span></button>
+            </div>
+            <select class="select" id="slh-level" aria-label="Filter jenis riwayat">
+              <option value="ALL">Peringatan &amp; Error</option>
+              <option value="warn">Peringatan saja</option>
+              <option value="err">Error saja</option>
+            </select>
+            <button type="button" class="btn btn-ghost" id="slh-reset">Reset</button>
+          </div>
+          <div class="table-wrap slh-wrap">
+            <table class="table slh-table">
+              <thead><tr><th>TANGGAL</th><th>PERINGATAN DAN ERROR</th></tr></thead>
+              <tbody id="slh-body"></tbody>
+            </table>
+          </div>
+          <div class="pager"><span id="slh-sub">-</span></div>
         </div>
       </div>
     </section>
@@ -1544,6 +1630,7 @@ body.role-limited .hmi-hit{display:none}
     gauge: '<path d="M3.5 18a9.5 9.5 0 1 1 17 0"/><path d="m12 13 4-4"/><circle cx="12" cy="13" r="1.2"/>',
     volume: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
     refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5L3 9"/><path d="M3 3v6h6"/><path d="M4 13a8 8 0 0 0 14.6 4.5L21 15"/><path d="M21 21v-6h-6"/>',
+    terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>',
     focus: '<circle cx="12" cy="12" r="3"/><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/>'
   };
   function icon(name, size) {
@@ -1733,7 +1820,7 @@ body.role-limited .hmi-hit{display:none}
   // Dua role akun: ADMIN (semua halaman) dan USER (Dashboard, Trendline, Vehicle Log, HMI).
   // Registered Vehicles, Security Notification & Quick Registration khusus ADMIN.
   // Nilai lain (mis. SATPAM lama) dianggap USER.
-  var ADMIN_ROUTES = { vehicles: 1, security: 1 };
+  var ADMIN_ROUTES = { vehicles: 1, security: 1, 'system-log': 1 };
   function normRole(r) { return String(r || '').trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER'; }
   function isAdmin() {
     var u = currentUser();
@@ -1902,7 +1989,7 @@ body.role-limited .hmi-hit{display:none}
     var u = unreadCount();
     var subEl = $('#notif-summary-sub');
     if (subEl) {
-      subEl.textContent = u ? (u + ' belum dibaca | Klik untuk membuka di Security Notification') : 'Semua notifikasi dibaca | Klik untuk membuka di Security Notification';
+      subEl.textContent = u ? (u + ' belum dibaca | Klik untuk membuka di Page Security') : 'Semua notifikasi dibaca | Klik untuk membuka di Page Security';
     }
 
     var listEl = $('#notif-summary-body');
@@ -1926,7 +2013,7 @@ body.role-limited .hmi-hit{display:none}
       else if (a.tag === 'MANUAL OPEN') tagClass = 'manual';
 
       html +=
-        '<div class="notif-summary-item ' + (a.read ? 'read' : 'unread') + '" data-id="' + a.id + '" role="button" tabindex="0" title="Klik untuk membuka di halaman Security Notification" ' +
+        '<div class="notif-summary-item ' + (a.read ? 'read' : 'unread') + '" data-id="' + a.id + '" role="button" tabindex="0" title="Klik untuk membuka di Page Security" ' +
           'style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;' +
           'background:' + (a.read ? 'rgba(26,31,55,.45)' : 'rgba(255,255,255,.05)') + ';' +
           'border:1px solid ' + (a.read ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.14)') + ';' +
@@ -2719,6 +2806,165 @@ body.role-limited .hmi-hit{display:none}
     el.setAttribute('class', 'tag-sub' + (cls ? ' ' + cls : ''));
   }
 
+  /* =========================================================
+     SYSTEM LOG (output terminal main.py dari /api/system/logs, khusus ADMIN)
+     ========================================================= */
+  var syslog = { timer: null, busy: false, lines: [], lastId: 0, capacity: 1000 };
+
+  // Level baris: err / warn dari server (system_log.classify), ok = baris [OK] / tanda centang
+  function sysLogLevel(l) {
+    if (l.level) return l.level;
+    return /^\s*\[OK\]|\u2705/.test(l.text) ? 'ok' : '';
+  }
+
+  async function sysLogTick() {
+    if (syslog.busy || state.route !== 'system-log') return;
+    syslog.busy = true;
+    var added = false;
+    try {
+      var r = await localApi('/api/system/logs?after=' + syslog.lastId);
+      if (r.reset || r.last_id < syslog.lastId) syslog.lines = [];   // buffer terlewat / main.py restart
+      (r.lines || []).forEach(function (l) {
+        l.level = sysLogLevel(l);
+        syslog.lines.push(l);
+      });
+      syslog.capacity = r.capacity || syslog.capacity;
+      if (syslog.lines.length > syslog.capacity) syslog.lines.splice(0, syslog.lines.length - syslog.capacity);
+      added = (r.lines || []).length > 0 || !!r.reset;
+      syslog.lastId = r.last_id || 0;
+    } catch (err) {
+      // Mini PC tidak menjawab: coba lagi di putaran berikutnya
+    } finally {
+      syslog.busy = false;
+    }
+    if (state.route === 'system-log') paintSysLog(added);
+  }
+  function startSysLogPoll() {
+    if (syslog.timer) return;
+    sysLogTick();
+    syslog.timer = setInterval(function () {
+      sysLogTick();
+      // Riwayat hari ini diperbarui tiap 10 detik selama tampilan riwayat dibuka (tanggal lain tidak berubah)
+      if (++slh.ticks % 5 === 0 && slh.show && (!slh.date || slh.date === slh.today)) loadSysHistory();
+    }, 2000);
+  }
+  function stopSysLogPoll() { clearInterval(syslog.timer); syslog.timer = null; showSysHistory(false); }
+  // Dipanggil juga oleh renderCurrent() tiap tick Live, jadi harus idempoten
+  function renderSysLog() { startSysLogPoll(); paintSysLog(false); }
+
+  /* Riwayat peringatan & error (file per hari di Mini PC, bertahan walau main.py restart) */
+  var slh = { show: false, date: null, today: null, dates: [], entries: [], ticks: 0, seq: 0, loaded: false, error: false };
+  function ymd(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+
+  // day diisi = pindah tanggal: tanggal langsung berganti, data menyusul dari Mini PC.
+  // Tanpa day = perbarui tanggal yang sedang tampil. Jawaban permintaan lama diabaikan (seq).
+  async function loadSysHistory(day) {
+    if (!slh.today) slh.today = ymd(new Date());
+    if (day && day !== slh.date) { slh.date = day; slh.entries = []; slh.loaded = false; }
+    if (slh.show) paintSysHistory();
+    var my = ++slh.seq, want = slh.date;
+    try {
+      var r = await localApi('/api/system/history' + (want ? '?date=' + encodeURIComponent(want) : ''));
+      if (my !== slh.seq) return;
+      slh.date = r.date; slh.today = r.today; slh.dates = r.dates || []; slh.entries = r.entries || [];
+      slh.loaded = true; slh.error = false;
+    } catch (err) {
+      if (my !== slh.seq) return;
+      slh.error = true;   // Mini PC tidak menjawab: data tanggal ini belum bisa ditampilkan
+    }
+    if (slh.show) paintSysHistory();
+  }
+
+  function paintSysHistory() {
+    var today = slh.today || ymd(new Date());
+    var date = slh.date || today;
+    var inp = $('#slh-date');
+    inp.max = today;
+    if (document.activeElement !== inp) inp.value = date;
+    $('#slh-next').disabled = date >= today;   // Tanggal ke belakang selalu bisa dipilih (kosong jika tidak ada riwayat)
+
+    var lv = $('#slh-level').value;
+    var rows = slh.entries.filter(function (e) { return lv === 'ALL' || e.level === lv; });
+    var nWarn = slh.entries.filter(function (e) { return e.level === 'warn'; }).length;
+    var nErr = slh.entries.length - nWarn;
+    hmiText('slh-sub', slh.loaded ? nWarn + ' peringatan, ' + nErr + ' error pada tanggal ini'
+      : slh.error ? 'Riwayat tidak dapat dimuat: Mini PC tidak menjawab' : 'Memuat riwayat...');
+
+    $('#slh-body').innerHTML = rows.length ? rows.map(function (e) {
+      var d = new Date(e.time), lines = String(e.text).split('\n');
+      // Traceback: baris terakhir (pesan error) sebagai ringkasan, detail dapat dibuka
+      var msg = lines.length > 1
+        ? '<details><summary>' + esc(lines[lines.length - 1]) + '</summary><pre>' + esc(e.text) + '</pre></details>'
+        : esc(e.text);
+      return '<tr><td>' + fmtDate(d) + ' ' + fmtHMS(d) + '</td><td class="msg ' + esc(e.level) + '">' + msg + '</td></tr>';
+    }).join('') : '<tr class="empty"><td colspan="2">' + (slh.entries.length
+      ? 'Tidak ada riwayat yang cocok dengan filter.' : slh.loaded ? 'Tidak ada peringatan atau error pada tanggal ini.'
+      : slh.error ? 'Riwayat tanggal ini belum dapat dimuat.' : 'Memuat riwayat...') + '</td></tr>';
+  }
+
+  // Tombol Riwayat: ganti isi kotak System Log antara log langsung dan riwayat peringatan & error
+  function showSysHistory(on) {
+    slh.show = !!on;
+    $('#sl-live').hidden = slh.show;
+    $('#sl-hist').hidden = !slh.show;
+    $('#sl-title').textContent = slh.show ? 'System Log History' : 'System Log';
+    var btn = $('#sl-history');
+    btn.setAttribute('aria-pressed', String(slh.show));
+    btn.innerHTML = slh.show ? icon('terminal', 15) + 'Log Langsung' : icon('clock', 15) + 'Riwayat';
+    if (slh.show) { paintSysHistory(); loadSysHistory(slh.date || undefined); }
+    else paintSysLog('filter');
+  }
+
+  function shiftSysHistory(days) {
+    var d = new Date((slh.date || slh.today || ymd(new Date())) + 'T12:00:00');
+    d.setDate(d.getDate() + days);
+    loadSysHistory(ymd(d));
+  }
+
+  function sysLogFiltered() {
+    var q = ($('#sl-q').value || '').trim().toLowerCase(), lv = $('#sl-level').value;
+    return syslog.lines.filter(function (l) {
+      if (lv === 'ERR' && l.level !== 'err') return false;
+      if (lv === 'WARN' && l.level !== 'err' && l.level !== 'warn') return false;
+      return !q || l.text.toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  function paintSysLog(added) {
+    var box = $('#sl-box');
+    var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    var rows = sysLogFiltered();
+    if (added || !box.dataset.ready) {
+      box.innerHTML = rows.length ? rows.map(function (l) {
+        var d = new Date(l.time);
+        return '<div class="ln' + (l.level ? ' ' + l.level : '') + '"><time title="' + esc(d.toLocaleString('id-ID')) + '">' +
+          fmtHMS(d) + '</time><span>' + esc(l.text) + '</span></div>';
+      }).join('') : '<div class="empty-state">' + (syslog.lines.length ? 'Tidak ada log yang cocok dengan filter.' : 'Belum ada log dari Mini PC.') + '</div>';
+      box.dataset.ready = '1';
+      if (atBottom || added === 'filter') box.scrollTop = box.scrollHeight;   // ikuti log terbaru selama di posisi bawah
+    }
+    hmiText('sl-info', 'Menampilkan ' + rows.length + ' dari ' + syslog.lines.length + ' baris (maks. ' +
+      syslog.capacity + ' baris terakhir sejak program gerbang dijalankan)');
+  }
+
+  // Unduh isi tampilan yang sedang dibuka (log langsung atau riwayat tanggal terpilih), sesuai filter
+  function downloadSysLog() {
+    var lv = $('#slh-level').value;
+    var rows = slh.show
+      ? slh.entries.filter(function (e) { return lv === 'ALL' || e.level === lv; }).slice().reverse()
+      : sysLogFiltered();
+    if (!rows.length) { toast('Belum ada log untuk diunduh.', 'error'); return; }
+    var text = rows.map(function (l) {
+      return new Date(l.time).toLocaleString('id-ID') + '  ' + (slh.show ? (l.level === 'err' ? '[ERROR] ' : '[PERINGATAN] ') : '') + l.text;
+    }).join('\n') + '\n';
+    var a = document.createElement('a'), n = new Date();
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    a.download = slh.show ? 'riwayat-log-' + (slh.date || ymd(n)) + '.txt'
+      : 'system-log-' + n.getFullYear() + pad2(n.getMonth() + 1) + pad2(n.getDate()) + '-' + pad2(n.getHours()) + pad2(n.getMinutes()) + '.txt';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
   // Perintah HMI selain buka palang (buka palang memakai modal konfirmasi & sendGateOpen yang sudah ada)
   async function sendHmiCommand(command) {
     if (!isAdmin()) throw new Error('Kontrol gerbang hanya untuk akun ADMIN.');
@@ -3022,8 +3268,9 @@ body.role-limited .hmi-hit{display:none}
     'trendline': { title: 'Trendline', render: renderTrendline },
     'vehicle-log': { title: 'Vehicle Log', render: renderVehicleLog },
     'vehicles': { title: 'Registered Vehicles', render: renderRegisteredVehicles },
-    'security': { title: 'Security Notification', render: renderSecurity },
-    'hmi': { title: 'HMI', render: renderHmi }
+    'security': { title: 'Security', render: renderSecurity },
+    'hmi': { title: 'HMI', render: renderHmi },
+    'system-log': { title: 'System Log', render: renderSysLog }
   };
   function getRoute() {
     if (location.hash) {
@@ -3069,6 +3316,7 @@ body.role-limited .hmi-hit{display:none}
     stopCam();
     stopCapturePoll();
     stopHmiPoll();
+    stopSysLogPoll();
     setLive(false);
     state.route = 'login';
     var t = $('#toasts'); if (t) t.innerHTML = '';
@@ -3081,6 +3329,7 @@ body.role-limited .hmi-hit{display:none}
     var prev = state.route;
     if (prev === 'security' && route !== 'security') { stopCam(); stopCapturePoll(); }
     if (prev === 'hmi' && route !== 'hmi') stopHmiPoll();
+    if (prev === 'system-log' && route !== 'system-log') stopSysLogPoll();
     state.route = route;
     $('#login-view').hidden = true;
     $('#app-view').hidden = false;
@@ -4134,6 +4383,25 @@ body.role-limited .hmi-hit{display:none}
       $('#vl-table').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
     $('#export-csv').addEventListener('click', exportCSV);
+    $('#sl-q').addEventListener('input', function () { paintSysLog('filter'); });
+    $('#sl-level').addEventListener('change', function () { paintSysLog('filter'); });
+    $('#sl-reset').addEventListener('click', function () { $('#sl-q').value = ''; $('#sl-level').value = 'ALL'; paintSysLog('filter'); });
+    $('#sl-download').addEventListener('click', downloadSysLog);
+    $('#sl-history').addEventListener('click', function () { showSysHistory(!slh.show); });
+    // Pemilih tanggal/bulan (Trendline & riwayat System Log): klik di mana saja pada kotak membuka kalender,
+    // bukan hanya pada ikon kalender. mousedown dibatalkan agar bagian hari/bulan/tahun tidak tersorot.
+    document.addEventListener('mousedown', function (e) {
+      var inp = e.button === 0 && e.target.closest && e.target.closest('input.tn-input[type="date"], input.tn-input[type="month"]');
+      if (!inp || inp.disabled || typeof inp.showPicker !== 'function') return;
+      e.preventDefault();
+      try { inp.showPicker(); } catch (err) { }
+    });
+    showSysHistory(false);
+    $('#slh-date').addEventListener('change', function () { if (this.value) loadSysHistory(this.value); });
+    $('#slh-prev').addEventListener('click', function () { shiftSysHistory(-1); });
+    $('#slh-next').addEventListener('click', function () { shiftSysHistory(1); });
+    $('#slh-level').addEventListener('change', paintSysHistory);
+    $('#slh-reset').addEventListener('click', function () { $('#slh-level').value = 'ALL'; loadSysHistory(slh.today || ymd(new Date())); });
 
     // Row click → detail
     ['#vl-body', '#dash-log'].forEach(function (s) {

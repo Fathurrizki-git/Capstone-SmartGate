@@ -44,6 +44,7 @@ from smart_gate.database.gate_database import GateDatabase
 from smart_gate.database.local_db import normalize_plate
 from smart_gate.web.stream_server import VideoStreamServer
 from smart_gate.system_status import SystemStatus
+from smart_gate import system_log
 import threading
 
 
@@ -1127,6 +1128,7 @@ def main():
     parser.add_argument("--image", type=str, help="Uji coba deteksi satu file gambar")
     args = parser.parse_args()
 
+    system_log.install()   # Salin output terminal ke halaman System Log dashboard
     gate = SmartParkingExitGate()
 
     if args.test_cam:
