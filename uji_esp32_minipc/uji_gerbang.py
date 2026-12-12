@@ -17,6 +17,8 @@ Cara pakai (dari root proyek, service gerbang DIHENTIKAN dulu agar port serial t
     sudo systemctl stop smartgate
     venv/bin/python uji_esp32_minipc/uji_gerbang.py              # semua komponen
     venv/bin/python uji_esp32_minipc/uji_gerbang.py --input      # selektor, IR1, IR2, push button saja
+    venv/bin/python uji_esp32_minipc/uji_gerbang.py --ping       # jalur perintah saja (cepat, untuk mencari
+                                                                 # kabel yang mengganggu RX0: pasang satu per satu)
     venv/bin/python uji_esp32_minipc/uji_gerbang.py --buzzer     # buzzer/relay saja (juga --servo, --lcd)
     sudo systemctl start smartgate
 Tiap langkah input menunggu maks --timeout detik (default 20); tekan Ctrl+C untuk berhenti.
@@ -233,6 +235,7 @@ def test_lcd(link):
 def main():
     global TIMEOUT
     ap = argparse.ArgumentParser(description="Uji seluruh komponen gerbang Mini PC <-> ESP32 (firmware gerbang).")
+    ap.add_argument("--ping", action="store_true", help="Uji jalur perintah PING/PONG saja (cepat)")
     ap.add_argument("--input", action="store_true", help="Uji input saja: selektor, IR1, IR2, push button")
     ap.add_argument("--buzzer", action="store_true", help="Uji buzzer/relay saja")
     ap.add_argument("--servo", action="store_true", help="Uji servo saja")
@@ -240,7 +243,7 @@ def main():
     ap.add_argument("--timeout", type=float, default=20.0, help="Batas tunggu tiap langkah input (detik)")
     args = ap.parse_args()
     TIMEOUT = args.timeout
-    run_all = not (args.input or args.buzzer or args.servo or args.lcd)
+    run_all = not (args.ping or args.input or args.buzzer or args.servo or args.lcd)
 
     print("=== UJI SELURUH KOMPONEN GERBANG (Mini PC <-> ESP32) ===")
     print("Pastikan service 'smartgate' / main.py TIDAK berjalan (port serial harus bebas).")
