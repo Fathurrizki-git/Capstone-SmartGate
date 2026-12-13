@@ -4,7 +4,7 @@ Sistem pemantauan dan pengendalian **Gerbang Keluar Parkir Pintar (*Exit Gate On
 
 Sistem ini menggabungkan **Mini PC** sebagai pusat pemrosesan (*vision* AI, logika keputusan gerbang, server *web dashboard* & *live stream*, serta database lokal) dan mikrokontroler **ESP32** sebagai pengendali I/O perangkat keras gerbang (sensor *infrared* ganda, *push button*, *relay buzzer strobo*, motor servo palang, dan layar LCD I2C) melalui komunikasi **USB Serial 115200 baud**. Seluruh perangkat dirancang agar sanggup beroperasi secara mandiri menggunakan catu daya tenaga surya (**PLTS + Baterai 12V**) serta memiliki arsitektur **100% Offline-First** yang tetap berfungsi penuh meskipun koneksi internet terputus.
 
-Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd `smartgate`**, dan dashboard dapat diakses dari internet melalui **Cloudflare Tunnel → nginx → `main.py`**. **PostgreSQL lokal** adalah sumber data utama, sedangkan **Supabase** hanya berperan sebagai salinan cloud dan tempat penyimpanan pendaftaran portal `/register`.
+Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd `smartgate`**, dan dashboard dapat diakses dari internet melalui **Cloudflare Tunnel → nginx → `main.py`**. Semua data (kendaraan, log, akun, pendaftaran portal `/register`) disimpan di **PostgreSQL lokal** Mini PC — satu-satunya database sistem, dikelola langsung lewat pgAdmin. Supabase sudah tidak dipakai sejak 2026-12-13.
 
 ---
 
@@ -16,7 +16,7 @@ Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd
 4. [Protokol Komunikasi Serial Mini PC ↔ ESP32](#-protokol-komunikasi-serial-mini-pc--esp32)
 5. [Pipeline Visi Komputer & Mesin ALPR](#-pipeline-visi-komputer--mesin-alpr)
 6. [Alur Logika Verifikasi Ganda & Keselamatan Palang](#-alur-logika-verifikasi-ganda--keselamatan-palang)
-7. [Arsitektur Database Lokal-First & Sinkronisasi Cloud](#-arsitektur-database-lokal-first--sinkronisasi-cloud)
+7. [Arsitektur Database PostgreSQL Lokal](#-arsitektur-database-postgresql-lokal)
 8. [Web Dashboard Petugas, Portal Civitas & REST API Lokal](#-web-dashboard-petugas-portal-civitas--rest-api-lokal)
 9. [Struktur Direktori Proyek](#-struktur-direktori-proyek)
 10. [Referensi Parameter Konfigurasi (`config.py`)](#-referensi-parameter-konfigurasi-configpy)
@@ -38,8 +38,8 @@ Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd
   Jika plat terbaca belum terdaftar, sistem tidak langsung membunyikan alarm. Selama kendaraan masih berada di depan Sensor IR 1, sistem melakukan pemindaian ulang otomatis hingga plat yang sama terbaca **3 kali** (atau mencapai batas maksimal **5 pindaian** dengan suara terbanyak). Setelah dipastikan tidak terdaftar, barulah akses ditolak dan Sensor IR 1 dikunci sementara hingga kendaraan meninggalkan sensor agar tidak memicu alarm berulang.
 - **Sistem Keselamatan Palang Ganda (*Dual IR Sensor + Re-Trigger Protection*):**
   Sensor IR 1 (sebelum palang) mendeteksi kedatangan kendaraan sehingga kamera tidak memproses OCR terus-menerus saat area kosong. Setelah palang terbuka, Sensor IR 2 (setelah palang) memantau kendaraan melintas, menunggu seluruh bodi kendaraan bebas dari sensor, lalu menjalankan *Safety Countdown Timer* (`2.0 detik`). Jika Sensor IR 2 kembali terhalang selama hitung mundur, timer langsung **direset penuh** sehingga palang tidak pernah menimpa kendaraan.
-- **Arsitektur Database *Local-First* + Salinan Cloud Supabase:**
-  **PostgreSQL lokal** di Mini PC adalah sumber data utama (verifikasi instan & tahan gangguan internet). *Background worker* `SyncWorker` mengirim salinan log kendaraan, perubahan kendaraan, dan dokumentasi peringatan keamanan (`security_alerts`) ke **Supabase** saat online, serta menarik pendaftaran baru dari portal `/register` dan akun petugas (disimpan lokal sebagai teks biasa di kolom `users.password` agar bisa dikelola langsung lewat pgAdmin). Dashboard petugas tidak pernah membaca Supabase langsung.
+- **Database PostgreSQL Lokal Tunggal (Tanpa Cloud):**
+  **PostgreSQL lokal** di Mini PC adalah satu-satunya database: verifikasi instan, tetap berjalan tanpa internet, dan bisa dikelola langsung lewat **pgAdmin** (akun dashboard disimpan sebagai teks biasa di kolom `users.password` agar mudah diubah). Backup harian otomatis (`pg_dump`) + skrip restore disediakan di `scripts/`.
 - **Web Dashboard SPA, HMI Real-Time & Live Kamera MJPEG *Zero-Delay*:**
   Aplikasi web (`web_dashboard/index.html`) selalu disajikan oleh Mini PC: di jaringan lokal (`http://<IP-Mini-PC>:5050`) maupun dari internet lewat **Cloudflare Tunnel** (domain → nginx Mini PC → `:5050`). Seluruh data, perintah HMI, dan aksi buka palang berjalan ke API lokal Mini PC (same-origin), disertai **Live Stream Kamera MJPEG** berlatensi rendah, halaman **HMI** (status sensor, palang, LCD, RFID tiap 0,5 detik), dan panel **Hasil Snapshot Sistem** beranotasi kotak plat.
 - **Ketahanan Perangkat Keras (*Hardware Fault-Tolerance & Simulation Mode*):**
@@ -61,16 +61,16 @@ Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd
                       │  ├─ Multi-Scan Konfirmasi Unregistered       ├─ Live MJPEG (/video_feed) & Snapshot (/capture)       │
                       │  └─ Logika Safety Gate IR 2 + Timer          └─ Serve SPA web_dashboard/ + /register                 │
                       │                                                                                                      │
-                      │ GateDatabase ──► LocalDB (PostgreSQL Lokal :5432) ◄──► SyncWorker (Thread Sync tiap 10 dtk)          │
-                      └──────────────────────────────┬──────────────────────────────────────────────────┬────────────────────┘
-                                                     │ Kabel USB Data (Serial 115200 baud)              │ HTTPS REST (Saat Online)
-                      ┌──────────────────────────────▼───────────────────────────────┐                  ▼
-                      │ ESP32 DevKit V1 (firmware/smart_gate_esp32.ino)              │    ┌──────────────────────────────┐
-                      │  • Debounce IR & Push Button NC + Deteksi Kabel Putus        │    │ SUPABASE (SALINAN CLOUD)     │
-                      │  • Kontrol Servo PWM 50Hz (Sinyal Ditahan)                   │    │  • Backup Log & Security     │
-                      │  • Pola Relay Buzzer Non-Blocking (BUZZ / BEEP / ALERT)      │    │  • Kendaraan & Akun Users    │
-                      │  • Driver LCD I2C (Auto-Scan Alamat, Diff-Update, Watchdog)  │    │  • Data Portal /register     │
-                      └──┬──────────┬───────────┬───────────┬────────────┬───────────┘    └──────────────────────────────┘
+                      │ GateDatabase ──► LocalDB (PostgreSQL Lokal :5432, dikelola via pgAdmin)                              │
+                      └──────────────────────────────┬───────────────────────────────────────────────────────────────────────┘
+                                                     │ Kabel USB Data (Serial 115200 baud)
+                      ┌──────────────────────────────▼───────────────────────────────┐
+                      │ ESP32 DevKit V1 (firmware/smart_gate_esp32.ino)              │
+                      │  • Debounce IR & Push Button NC + Deteksi Kabel Putus        │
+                      │  • Kontrol Servo PWM 50Hz (Sinyal Ditahan)                   │
+                      │  • Pola Relay Buzzer Non-Blocking (BUZZ / BEEP / ALERT)      │
+                      │  • Driver LCD I2C (Auto-Scan Alamat, Diff-Update, Watchdog)  │
+                      └──┬──────────┬───────────┬───────────┬────────────┬───────────┘
                          │          │           │           │            │
                        IR 1       IR 2     Push Button    Servo    Relay Buzzer    LCD I2C
                      (GPIO32)   (GPIO33)   NC (GPIO27)  (GPIO13)    (GPIO26)    (SDA4/SCL22)
@@ -89,12 +89,11 @@ flowchart LR
         CFD["cloudflared<br/>(service)"]
         NGX["nginx :80 (service)<br/>statis: web_dashboard/<br/>proxy: /api, /video_feed, /capture, /status"]
         APP["main.py :5050<br/>(service smartgate)"]
-        PG[("PostgreSQL lokal :5432<br/>SUMBER DATA UTAMA")]
-        SYNC["SyncWorker<br/>(thread di main.py, tiap 10 dtk)"]
+        PG[("PostgreSQL lokal :5432<br/>SATU-SATUNYA DATABASE")]
     end
 
     ESP["ESP32<br/>IR 1/2, tombol, servo, buzzer, LCD"]
-    SB[("Supabase<br/>SALINAN CLOUD")]
+    ADM["🛠️ Admin (pgAdmin via SSH tunnel)"]
 
     LAN -->|"http://IP-Mini-PC:5050"| APP
     NET --> EDGE
@@ -102,10 +101,7 @@ flowchart LR
     EDGE -->|Tunnel| CFD --> NGX -->|"/api, stream"| APP
     APP <--> PG
     APP <-->|"USB Serial 115200"| ESP
-    PG --- SYNC
-    SYNC -->|"log, perubahan kendaraan, security_alerts"| SB
-    SB -->|"akun users"| SYNC
-    CIV -.->|"simpan pendaftaran (REST, anon key)"| SB
+    ADM -.->|"kelola akun & data"| PG
 ```
 
 | Komponen | Peran |
@@ -114,7 +110,6 @@ flowchart LR
 | **PostgreSQL lokal** | Sumber data utama: kendaraan, log, akun (password teks biasa), sesi login, security_alerts. Semua keputusan gerbang & dashboard membaca dari sini |
 | **nginx** | Menyajikan `web_dashboard/` di port 80 dan meneruskan `/api/`, `/video_feed`, `/capture`, `/snapshot`, `/status` ke `127.0.0.1:5050` |
 | **cloudflared** | Cloudflare Tunnel: domain HTTPS → nginx, tanpa membuka port router |
-| **Supabase** | Salinan cloud (backup log, kendaraan, security_alerts) + sumber akun petugas. Tidak dipakai dashboard petugas. Jika offline / tidak dikonfigurasi, gerbang & dashboard tetap berjalan |
 
 ### Pembagian Tugas & Mekanisme *Fail-Safe*
 1. **Mini PC (`main.py`)** memegang **100% logika keputusan**: pemotretan plat, inferensi ALPR, pencocokan database, aktivasi *Auto-Bind*, penentuan akses diterima/ditolak, hingga perhitungan *safety timer* penutupan palang.
@@ -131,7 +126,7 @@ flowchart LR
 | **Deteksi & Baca Plat (ALPR)** | `ALPR_ENGINE = "LOCAL"` (ONNX di Mini PC) | ✅ **Tetap Berjalan Penuh** (tanpa kuota & tanpa internet) |
 | **Deteksi Plat via Cloud Fallback** | `ALPR_ENGINE = "CLOUD"` (Plate Recognizer) | ❌ Tidak tersedia (gunakan mode `LOCAL` atau buka manual) |
 | **Verifikasi Ganda (Plat + RFID) & Auto-Bind** | PostgreSQL Lokal (`registered_vehicles`) | ✅ **Tetap Berjalan Instan** (termasuk *Auto-Bind* kartu baru) |
-| **Pencatatan Log Kendaraan & Security Alert** | PostgreSQL Lokal → Antrean `SyncWorker` | ✅ **Tersimpan Aman di Lokal**, otomatis dikirim ke Supabase saat online dengan `created_at` asli |
+| **Pencatatan Log Kendaraan & Security Alert** | PostgreSQL Lokal | ✅ **Tersimpan di Lokal** (internet tidak dibutuhkan). Jika PostgreSQL sendiri mati, log ditulis sementara ke `logs/log_gagal_db.jsonl` |
 | **Login, Monitoring & CRUD di Dashboard** | `http://<IP-Mini-PC>:5050` / domain Cloudflare Tunnel (`/api/*`) | ✅ **Tetap Berfungsi Penuh** dari jaringan lokal (akun disimpan di database lokal); akses lewat domain butuh internet di Mini PC |
 | **Live Stream Kamera & Hasil Snapshot** | `/video_feed`, `/capture` (lokal `:5050` / domain via nginx) | ✅ **Tetap Berjalan Real-Time** via WiFi/LAN lokal |
 | **HMI & Perintah Gerbang (Buzzer, Capture)** | `GET /api/system/status`, `POST /api/system/command` | ✅ **Tetap Berjalan** via WiFi/LAN lokal |
@@ -147,7 +142,7 @@ flowchart LR
 
 | No | Komponen | Antarmuka / Koneksi | Spesifikasi & Fungsi dalam Sistem |
 |---:|---|---|---|
-| 1 | **Mini PC** | Pusat Sistem | Menjalankan Python, model ALPR ONNX/OpenVINO, PostgreSQL lokal, `SyncWorker`, dan HTTP server `:5050` |
+| 1 | **Mini PC** | Pusat Sistem | Menjalankan Python, model ALPR ONNX/OpenVINO, PostgreSQL lokal, dan HTTP server `:5050` |
 | 2 | **ESP32 DevKit V1 (ESP32-WROOM-32)** | USB Mini PC (`115200 baud`) | Mikrokontroler pengendali sensor, tombol, servo, relay buzzer, dan LCD I2C |
 | 3 | **Webcam USB (mis. NYK NEMESIS)** | USB Mini PC | Perekam citra plat nomor resolusi `1920×1080` @ `30 fps` format `MJPG` |
 | 4 | **RFID Reader USB 13.56 MHz** | USB Mini PC (HID Keyboard) | Pembaca UID kartu civitas / KTM (`evdev` eksklusif di Linux, tangkapan karakter cepat di Windows) |
@@ -296,7 +291,7 @@ flowchart TD
     B --> C["📸 Ambil Frame Segar (read_fresh) & Jalankan ALPR (Lokal ONNX / Cloud)"]
 
     C -->|Tidak Ada Plat / Error OCR| C1["⚠️ LCD: PLAT TIDAK TERBACA / GAGAL OCR → Kembali Standby"]
-    C -->|Plat Terbaca| D["🔍 Cek Plat di PostgreSQL Lokal (lookup_vehicle) + Tarik Cepat Supabase Jika Online"]
+    C -->|Plat Terbaca| D["🔍 Cek Plat di PostgreSQL Lokal (lookup_vehicle)"]
 
     D -->|Plat BELUM Terdaftar & Belum Tap RFID| U1{"Konfirmasi Multi-Scan: count < 3 DAN total < 5?"}
     U1 -->|Ya & Kendaraan Masih di IR 1| U2["🔄 Pindai Ulang Otomatis (Jeda 0.3s, Tanpa Beep)"]
@@ -332,49 +327,42 @@ flowchart TD
 | Kode `reason` | Kondisi Data | Status Log | Tindakan Sistem Gerbang |
 |---|---|---|---|
 | **`MATCH`** | Plat terdaftar dan `rfid_uid` di database sama persis dengan kartu yang di-tap | `TERDAFTAR` | LCD sapa pemilik, palang dibuka, buzzer aktif selama melintas, log `ALPR+RFID` tercatat |
-| **`AUTO_BOUND`** | Plat terdaftar mandiri (`rfid_uid` masih kosong/`NULL`) dan kartu yang di-tap belum terikat ke kendaraan lain | `TERDAFTAR` | Kartu langsung diikat permanen ke plat di DB lokal + disinkron ke Supabase, LCD tampilkan `*AKTIVASI KARTU OK!*`, palang dibuka |
+| **`AUTO_BOUND`** | Plat terdaftar mandiri (`rfid_uid` masih kosong/`NULL`) dan kartu yang di-tap belum terikat ke kendaraan lain | `TERDAFTAR` | Kartu langsung diikat permanen ke plat di DB lokal, LCD tampilkan `*AKTIVASI KARTU OK!*`, palang dibuka |
 | **`RFID_MISMATCH`** | Plat terdaftar tetapi kartu milik kendaraan lain, atau sedang menunggu *Auto-Bind* namun kartu yang di-tap sudah terdaftar di plat lain | `TIDAK COCOK` | Palang **tetap tertutup**, alarm strobo `2.5 detik`, muncul peringatan merah (`danger`) di *Security Notification* |
-| **`UNREGISTERED`** | Plat nomor tidak ditemukan di database lokal maupun setelah penarikan instan pendaftaran terbaru dari Supabase (terkonfirmasi multi-scan) | `TIDAK TERDAFTAR` | Palang **tetap tertutup**, alarm strobo `2.5 detik`, muncul di *Security Notification* lengkap dengan tombol *Quick-Register* |
+| **`UNREGISTERED`** | Plat nomor tidak ditemukan di database lokal (terkonfirmasi multi-scan) | `TIDAK TERDAFTAR` | Palang **tetap tertutup**, alarm strobo `2.5 detik`, muncul di *Security Notification* lengkap dengan tombol *Quick-Register* |
 | **`RFID TIMEOUT`** | Plat terdaftar berhasil dibaca kamera, tetapi pengendara tidak men-tap kartu RFID hingga `RFID_WAIT_TIMEOUT` (`12 detik`) | `RFID TIMEOUT` | Palang **tetap tertutup**, alarm strobo `2.5 detik`, dicatat sebagai event keamanan (**tidak** menambah hitungan kendaraan keluar di grafik *Trendline*) |
-| **`DB_OFFLINE`** | Service PostgreSQL lokal mati / gagal diakses | `TIDAK TERDAFTAR` | Palang **tetap tertutup**, LCD tampilkan `! DATABASE OFFLINE !`, log dicoba kirim langsung ke Supabase (`_post_log_direct`) agar jejak tidak hilang |
+| **`DB_OFFLINE`** | Service PostgreSQL lokal mati / gagal diakses | `TIDAK TERDAFTAR` | Palang **tetap tertutup**, LCD tampilkan `! DATABASE OFFLINE !`, log ditulis sementara ke file `logs/log_gagal_db.jsonl` (JSON per baris) agar jejak tidak hilang |
 
 > [!TIP]
 > **Penyimpanan UID Kartu Tamu untuk *Quick-Register*:** Apabila pengendara yang belum terdaftar sempat men-tap kartu RFID kosong, sistem menyisipkan UID tersebut pada kolom `nim_nip` log dengan format `RFID:<UID>`. Ketika petugas menekan tombol **⚡ Daftarkan & Buka Palang** pada kartu notifikasi di Web Dashboard, kolom **Plat Nomor** dan **UID Kartu RFID** langsung terisi otomatis!
 
 ---
 
-## 🗄️ Arsitektur Database Lokal-First & Sinkronisasi Cloud
+## 🗄️ Arsitektur Database PostgreSQL Lokal
 
-### Perbandingan Skema Tabel (PostgreSQL Lokal vs Supabase Cloud)
+### Skema Tabel
 
-Skema lokal didefinisikan di [`smart_gate/database/local_schema.sql`](smart_gate/database/local_schema.sql) (dieksekusi otomatis saat aplikasi menyala), sedangkan skema cloud berada di [`supabase/schema.sql`](supabase/schema.sql) dan [`supabase/migration_sync.sql`](supabase/migration_sync.sql).
+Skema didefinisikan di [`smart_gate/database/local_schema.sql`](smart_gate/database/local_schema.sql) dan dieksekusi otomatis (satu transaksi) setiap aplikasi menyala, termasuk migrasi database lama. Supabase dilepas pada 2026-12-13: database lama otomatis dibersihkan dari kolom sinkronisasi (`remote_id`, `dirty`, `deleted`, `synced`, `local_only`), dan kendaraan yang masih berstatus terhapus (`deleted`) dihapus permanen.
 
-| Nama Tabel | Keberadaan | Fungsi Utama & Kolom Penting |
-|---|---|---|
-| **`registered_vehicles`** | Lokal & Supabase | Data kendaraan civitas (`plate`, `owner`, `category` ∈ `{STUDENT, LECTURER, ACADEMIC COMMUNITY, OTHERS}`, `nim_nip`, `rfid_uid` unik, `updated_at`). Di lokal dilengkapi kolom *generated* `plate_norm` (`UPPER` alfanumerik tanpa spasi, `UNIQUE`) untuk pencocokan cepat kebal format spasi, serta penanda `remote_id`, `dirty`, dan *soft-delete* `deleted`. |
-| **`vehicle_logs`** | Lokal & Supabase | Riwayat aktivitas gerbang (`plate`, `name`, `category`, `nim_nip`, `status`, `method` ∈ `{ALPR+RFID, ALPR, MANUAL, WEB_MANUAL}`, `direction = 'OUT'`, `confidence`, `region`, `client_uuid` unik anti-duplikat). Di lokal memiliki penanda antrean `synced` (`FALSE` = belum terkirim). |
-| **`security_alerts`** | Lokal & Supabase | Dokumentasi peringatan keamanan (`log_uuid` PK mengacu pada `vehicle_logs.client_uuid`, `alert_type` ∈ `{UNREGISTERED, RFID_MISMATCH, RFID_TIMEOUT, MANUAL_OPEN, OCR_LOW}`, `severity`, `title`, `description`, `plate`, `rfid_uid`, `confidence`). Dibangkitkan otomatis secara idempoten oleh query SQL `SECURITY_ALERTS_FROM_LOGS_SQL` di `local_db.py` setiap kali log baru masuk. |
-| **`users`** | Lokal & Supabase | Akun operator dashboard (`name`, `email` unik, lokal: `role` ∈ `{ADMIN, GUEST}`; ADMIN = semua halaman, GUEST = Dashboard, Trendline, Vehicle Log, HMI; Supabase masih memakai nama `USER` yang otomatis menjadi `GUEST` saat ditarik). Password disimpan **teks biasa** dalam satu kolom `password` (Supabase maupun lokal; keputusan sadar agar akun bisa dilihat/diubah langsung di pgAdmin — lindungi akses database & file backup). Database lama dengan kolom hash PBKDF2 `password_hash` dimigrasi otomatis: akun berhash tetap bisa login lalu dikonversi, dan kolom `password_hash` dihapus begitu semua akun punya password teks biasa. Akun baru bisa dibuat di pgAdmin: `INSERT INTO users (name, email, password) VALUES ('Petugas', 'petugas@untirta.ac.id', 'rahasia123');` (`role` default `GUEST`, otomatis `local_only` sehingga tidak dihapus sinkronisasi; email dicocokkan tanpa beda huruf besar/kecil). |
-| **`sessions`** | Khusus Lokal | Token sesi login dashboard lokal (`token` 64 karakter hex, `user_email`, `expires_at` 12 jam) agar petugas tidak ter-logout meskipun `main.py` di-restart. |
+| Nama Tabel | Fungsi Utama & Kolom Penting |
+|---|---|
+| **`registered_vehicles`** | Data kendaraan civitas (`plate`, `owner`, `category` ∈ `{STUDENT, LECTURER, ACADEMIC COMMUNITY, OTHERS}`, `nim_nip`, `rfid_uid` unik, `updated_at`), dilengkapi kolom *generated* `plate_norm` (`UPPER` alfanumerik tanpa spasi, `UNIQUE`) untuk pencocokan cepat kebal format spasi. Hapus kendaraan = hapus permanen. |
+| **`vehicle_logs`** | Riwayat aktivitas gerbang (`plate`, `name`, `category`, `nim_nip`, `status`, `method` ∈ `{ALPR+RFID, ALPR, MANUAL, WEB_MANUAL}`, `direction = 'OUT'`, `confidence`, `region`, `client_uuid` unik). |
+| **`security_alerts`** | Dokumentasi peringatan keamanan (`log_uuid` PK mengacu pada `vehicle_logs.client_uuid`, `alert_type` ∈ `{UNREGISTERED, RFID_MISMATCH, RFID_TIMEOUT, MANUAL_OPEN, OCR_LOW}`, `severity`, `title`, `description`, `plate`, `rfid_uid`, `confidence`). Dibangkitkan otomatis secara idempoten oleh query SQL `SECURITY_ALERTS_FROM_LOGS_SQL` di `local_db.py` setiap kali log baru masuk. |
+| **`users`** | Akun operator dashboard (`name`, `email` unik, `password`, `role` ∈ `{ADMIN, GUEST}`; ADMIN = semua halaman, GUEST = Dashboard, Trendline, Vehicle Log, HMI). Password disimpan **teks biasa** dalam satu kolom `password` (keputusan sadar agar akun bisa dilihat/diubah langsung di pgAdmin — lindungi akses database & file backup). Akun baru bisa dibuat di pgAdmin: `INSERT INTO users (name, email, password) VALUES ('Petugas', 'petugas@untirta.ac.id', 'rahasia123');` (`role` default `GUEST`; email dicocokkan tanpa beda huruf besar/kecil). |
+| **`sessions`** | Token sesi login dashboard (`token` 64 karakter hex, `user_email`, `expires_at` 12 jam) agar petugas tidak ter-logout meskipun `main.py` di-restart. |
 
-### Siklus Kerja `SyncWorker` (`sync_worker.py`)
-`SyncWorker` menjalankan **satu thread daemon** di latar belakang:
-1. **Thread Sinkronisasi Data (`_sync_loop`)** — berjalan setiap `SYNC_INTERVAL` (`10 detik`) atau bangun seketika (`request_sync()`) begitu ada log/perubahan kendaraan baru:
-   - **Deteksi Kapabilitas Skema:** Memeriksa ketersediaan kolom `client_uuid`, `updated_at`, dan tabel `security_alerts` di Supabase agar tetap kompatibel baik sebelum maupun sesudah migrasi.
-   - **Push Log Kendaraan (`_push_logs`):** Mengirim batch hingga 100 log `synced = FALSE` menggunakan `POST /rest/v1/vehicle_logs?on_conflict=client_uuid` (`resolution=ignore-duplicates`) dengan mempertahankan waktu kejadian asli (`created_at`). Jika satu batch ditolak karena validasi data (`400`/`409`), sistem mengirim ulang satu per satu agar satu baris bermasalah tidak menyumbat antrean.
-   - **Push Perubahan Kendaraan Lokal (`_push_vehicles`):** Mengirim kendaraan berstatus `dirty = TRUE` (hapus permanen via `DELETE` untuk baris `deleted = TRUE`, perbarui via `PATCH` jika punya `remote_id`, atau *upsert* `on_conflict=plate` untuk kendaraan baru / hasil *Auto-Bind*).
-   - **Pull Daftar Kendaraan (`_pull_vehicles`):** Menarik seluruh kendaraan dari Supabase (`apply_remote_vehicles`). Perubahan lokal (`dirty`) dilindungi agar tidak tertimpa kecuali `updated_at` di Supabase lebih baru; baris yang dihapus di cloud ikut dibersihkan di lokal.
-   - **Push Security Notification (`_push_security_alerts`):** Mengunggah baris `security_alerts` baru ke Supabase (`ignore-duplicates`).
-   - **Pull Akun Petugas (`_pull_users`):** Setiap `60 detik`, menyelaraskan daftar akun dari Supabase ke PostgreSQL lokal dan menulis ulang baris hanya jika nama/role/password berubah. Akun yang berasal dari Supabase akan ditimpa versi Supabase pada pull berikutnya — ubah akun seperti itu di Supabase, atau buat akun lokal sendiri.
-
-Perintah buka palang & HMI dari dashboard tidak lewat Supabase: langsung ke API lokal (`/api/gate/open`, `/api/system/command`).
+### Saat PostgreSQL Tidak Bisa Diakses
+- Verifikasi gerbang menghasilkan `DB_OFFLINE` (palang tetap tertutup, LCD `! DATABASE OFFLINE !`); buka manual petugas tetap bekerja.
+- Log kendaraan ditulis sementara ke `logs/log_gagal_db.jsonl` (satu JSON per baris, folder `logs/` tidak ikut git) agar jejak tidak hilang.
+- Perintah buka palang & HMI dari dashboard tidak bergantung pada database: langsung ke antrean memori `main.py` (`/api/gate/open`, `/api/system/command`).
 
 ---
 
 ## 💻 Web Dashboard Petugas, Portal Civitas & REST API Lokal
 
 ### 1. Web Dashboard Petugas (`web_dashboard/index.html`)
-Aplikasi Single-Page Application (SPA) mandiri tanpa *build step* dengan navigasi bersih (`/dashboard`, `/trendline`, `/vehicle-log`, `/vehicles`, `/security`, `/hmi`, `/login`). Halaman selalu disajikan oleh Mini PC, dan semua data diambil dari API lokal (`/api/*`, PostgreSQL Mini PC) dengan pembaruan *live* otomatis setiap 3 detik. Role `ADMIN` mengakses semua halaman; role `USER` hanya Dashboard, Trendline, Vehicle Log, dan HMI (monitoring):
+Aplikasi Single-Page Application (SPA) mandiri tanpa *build step* dengan navigasi bersih (`/dashboard`, `/trendline`, `/vehicle-log`, `/vehicles`, `/security`, `/hmi`, `/login`). Halaman selalu disajikan oleh Mini PC, dan semua data diambil dari API lokal (`/api/*`, PostgreSQL Mini PC) dengan pembaruan *live* otomatis setiap 3 detik. Role `ADMIN` mengakses semua halaman; role `GUEST` hanya Dashboard, Trendline, Vehicle Log, dan HMI (monitoring):
 
 - **Dashboard (`/dashboard`):** Ringkasan total kendaraan keluar hari ini, total deteksi hari ini, indikator jumlah peringatan keamanan aktif, grafik garis arus kendaraan keluar per jam hari ini, persentase distribusi per kategori civitas, rata-rata *confidence* ALPR harian, serta 6 log kendaraan terbaru.
 - **Trendline (`/trendline`):** Visualisasi grafik interaktif arus kendaraan keluar dengan 3 mode rentang waktu:
@@ -391,7 +379,7 @@ Aplikasi Single-Page Application (SPA) mandiri tanpa *build step* dengan navigas
   - **Daftar Peringatan Keamanan & Aksi Cepat:** Menampilkan kartu peringatan (`RFID MISMATCH`, `UNREGISTERED`, `RFID TIMEOUT`, `OCR FAILED`, `MANUAL OPEN`) dengan filter *All / Unread*, tombol **⚡ Daftarkan & Buka Palang** (*On-The-Spot Quick Register* dalam satu langkah), serta tombol **Buka Palang Manual** dengan dialog konfirmasi keamanan beridentitas operator.
 
 ### 2. Portal Registrasi Mandiri Civitas (`web_dashboard/register.html`)
-Dapat diakses publik melalui rute `/register` atau `/daftar` (di server lokal `:5050` maupun lewat domain Cloudflare Tunnel). Halaman dan datanya sama-sama dilayani Mini PC: pendaftaran disimpan **langsung ke PostgreSQL lokal** lewat API publik [`smart_gate/web/public_api.py`](smart_gate/web/public_api.py) (tanpa login), lalu ikut disalin ke Supabase oleh `SyncWorker` selama sinkronisasi masih aktif. Karena terbuka ke internet, server memvalidasi semua input (format plat Indonesia, nama, NIM/NIP, kategori; body maks 4 KB), **menolak plat yang sudah terdaftar** (data hanya bisa diubah Admin), hanya mengembalikan **satu** hasil pencarian yang cocok persis dengan nama & NIM/NIP disamarkan untuk tamu, dan membatasi percobaan per IP pengunjung (IP asli dibaca dari header `CF-Connecting-IP`/`X-Forwarded-For` hanya bila koneksi datang dari nginx/cloudflared di Mini PC): daftar 5×/10 menit (+ total 60/jam), cek status 30×/5 menit, login gagal 10×/15 menit (juga berlaku untuk login dashboard). Login admin portal memakai `/api/login` yang sama dengan dashboard:
+Dapat diakses publik melalui rute `/register` atau `/daftar` (di server lokal `:5050` maupun lewat domain Cloudflare Tunnel). Halaman dan datanya sama-sama dilayani Mini PC: pendaftaran disimpan **langsung ke PostgreSQL lokal** lewat API publik [`smart_gate/web/public_api.py`](smart_gate/web/public_api.py) (tanpa login) dan langsung terbaca gerbang. Karena terbuka ke internet, server memvalidasi semua input (format plat Indonesia, nama, NIM/NIP, kategori; body maks 4 KB), **menolak plat yang sudah terdaftar** (data hanya bisa diubah Admin), hanya mengembalikan **satu** hasil pencarian yang cocok persis dengan nama & NIM/NIP disamarkan untuk tamu, dan membatasi percobaan per IP pengunjung (IP asli dibaca dari header `CF-Connecting-IP`/`X-Forwarded-For` hanya bila koneksi datang dari nginx/cloudflared di Mini PC): daftar 5×/10 menit (+ total 60/jam), cek status 30×/5 menit, login gagal 10×/15 menit (juga berlaku untuk login dashboard). Login admin portal memakai `/api/login` yang sama dengan dashboard:
 - **Tab 📝 Daftar Baru:** Menampilkan ilustrasi *live preview* plat nomor Indonesia, 3 kotak input plat pintar (*auto-advance* saat mengetik angka/huruf & mendukung *paste* plat utuh), pilihan 4 kategori civitas, input Nama & NIM/NIP, serta mode default **Auto-Bind Kartu RFID** (atau input UID manual jika memiliki USB reader). Menghasilkan kartu bukti registrasi beserta panduan 4 langkah aktivasi di gerbang keluar.
 - **Tab 🔄 Cek / Ganti Plat:** Memungkinkan civitas (mode *Guest*) mengecek status keterikatan kartu RFID menggunakan NIM/NIP atau Plat Nomor (nama & NIM/NIP disamarkan). Fitur perubahan nomor plat kendaraan (dengan mempertahankan UID kartu RFID yang sama) dikunci khusus dan hanya terbuka setelah **Login Admin** (`role = ADMIN`); penyimpanannya lewat `POST /api/vehicles` dengan token Admin (dicek server).
 
@@ -420,13 +408,12 @@ Disediakan oleh [`smart_gate/web/stream_server.py`](smart_gate/web/stream_server
 | `POST` | `/api/public/lookup` | `{q}` (plat / NIM-NIP) | **Publik**: satu kendaraan yang cocok persis; tanpa token Admin nama & NIM/NIP disamarkan dan tanpa id/UID kartu. `404` jika tidak ada, `429` terlalu banyak percobaan |
 | `POST` | `/api/logout` | — | Menghapus token sesi aktif dari tabel `sessions` |
 | `GET` | `/api/me` | — | Mengembalikan profil `{user: {name, email, role}}` pemilik sesi |
-| `GET` | `/api/logs` | `?limit=150` (maks `1000`) | Daftar log kendaraan terbaru dari PostgreSQL lokal beserta flag `synced` |
+| `GET` | `/api/logs` | `?limit=150` (maks `1000`) | Daftar log kendaraan terbaru dari PostgreSQL lokal |
 | `GET` | `/api/logs/trend` | `?since=<ISO>&until=<ISO>` | Daftar timestamp `created_at` kendaraan keluar (rentang maks 62 hari, mengecualikan `RFID TIMEOUT`) |
-| `GET` | `/api/vehicles` | — | Daftar seluruh kendaraan civitas aktif dari PostgreSQL lokal |
-| `POST` | `/api/vehicles` | `{id?, plate, owner, category, nim_nip, rfid_uid}` | Menambah atau mengedit kendaraan lokal (validasi duplikat plat/RFID, tandai `dirty = TRUE`, picu sinkronisasi) |
-| `POST` | `/api/vehicles/delete` | `{id}` | *Soft-delete* kendaraan lokal (`deleted = TRUE`, melepas `rfid_uid` agar kartu langsung bebas dipakai lagi) |
+| `GET` | `/api/vehicles` | — | Daftar seluruh kendaraan civitas dari PostgreSQL lokal |
+| `POST` | `/api/vehicles` | `{id?, plate, owner, category, nim_nip, rfid_uid}` | Menambah atau mengedit kendaraan (validasi duplikat plat/RFID) |
+| `POST` | `/api/vehicles/delete` | `{id}` | Menghapus kendaraan secara permanen (kartu RFID-nya langsung bebas dipakai lagi) |
 | `POST` | `/api/gate/open` | `{reason, plate}` | Memasukkan perintah buka palang langsung ke antrean memori `main.py` (tanpa internet); log `WEB_MANUAL` dicatat `main.py` saat palang benar-benar terbuka |
-| `GET` | `/api/sync` | — | Status kesehatan database lokal, koneksi Supabase, waktu sinkronisasi terakhir, dan jumlah log tertunda |
 | `GET` | `/api/system/status` | — | Snapshot kondisi gerbang untuk HMI: ESP32, sensor IR 1/2, tombol, sudut palang, teks LCD, RFID terakhir, tahap proses, hasil deteksi terakhir, buzzer (`503` jika `main.py` belum siap) |
 | `POST` | `/api/system/command` | `{command, reason?, plate?}` | Perintah HMI: `OPEN_GATE`, `CAPTURE`, `BEEP`, `BUZZER_ON`, `BUZZER_OFF` (latch) |
 | `GET` | `/api/camera` | — | Kondisi kamera & fokus: `{opened, name, autofocus, focus, min, max, step, supported}` |
@@ -440,7 +427,7 @@ Disediakan oleh [`smart_gate/web/stream_server.py`](smart_gate/web/stream_server
 ```text
 main/
 ├── main.py                           # Program utama gerbang keluar (SmartParkingExitGate) & CLI entry point
-├── config.py                         # Pusat konfigurasi ALPR, kamera, ESP32, RFID, timing, DB lokal & salinan Supabase
+├── config.py                         # Pusat konfigurasi ALPR, kamera, ESP32, RFID, timing, DB lokal & backup
 ├── requirements.txt                  # Daftar paket dependensi Python untuk Mini PC / Laptop
 ├── README.md                         # Dokumentasi teknis proyek
 │
@@ -453,11 +440,10 @@ main/
 │   │   ├── camera.py                 #     CameraStream (Thread capture 1080p MJPG) & CLI pendeteksi webcam
 │   │   ├── local_alpr.py             #     ALPR Offline ONNX/OpenVINO (YOLOv8/26 + FastPlateOCR/PP-OCRv5 + fix_plate)
 │   │   └── plate_recognizer.py       #     Klien REST Plate Recognizer Cloud API & fungsi anotasi draw_results()
-│   ├── database/                     #   Penyimpanan lokal-first & salinan cloud Supabase
+│   ├── database/                     #   Database PostgreSQL lokal
 │   │   ├── gate_database.py          #     Fasad GateDatabase (lookup, verify_dual_auth, auto-bind, log, antrean gate)
-│   │   ├── local_db.py               #     LocalDB (psycopg3 ConnectionPool, PBKDF2 auth, sesi, auto security_alerts)
-│   │   ├── local_schema.sql          #     Skema PostgreSQL lokal (dibuat & dimigrasi otomatis saat start)
-│   │   └── sync_worker.py            #     SyncWorker (sinkronisasi dua arah lokal <-> Supabase)
+│   │   ├── local_db.py               #     LocalDB (psycopg3 ConnectionPool, login, sesi, auto security_alerts)
+│   │   └── local_schema.sql          #     Skema PostgreSQL lokal (dibuat & dimigrasi otomatis saat start)
 │   └── web/                          #   Server HTTP lokal
 │       ├── stream_server.py          #     VideoStreamServer & StreamHub (MJPEG push :5050, /capture, static SPA)
 │       └── local_api.py              #     Handler REST API dashboard lokal (/api/login, logs, vehicles, gate/open)
@@ -474,18 +460,13 @@ main/
 ├── web_dashboard/                    # ANTARMUKA WEB PETUGAS & PORTAL CIVITAS
 │   ├── index.html                    #   SPA Dashboard Petugas (Dashboard, Trendline, Logs, Vehicles, Security)
 │   ├── register.html                 #   Portal Registrasi Mandiri & Cek/Ganti Plat Civitas (/register, /daftar)
-│   ├── supabase_config.js            #   Konfigurasi URL & Anon Key Supabase (sudah tidak dipakai halaman mana pun)
 │   ├── img/                          #   Aset visual, ikon, dan logo Untirta
 │   └── archive figma/                #   Arsip referensi desain awal (tidak dipakai saat runtime)
 │
-├── supabase/                         # SKRIP SQL CLOUD DATABASE (dijalankan di Supabase SQL Editor)
-│   ├── schema.sql                    #   Skema lengkap pembuatan tabel baru, RLS policy, realtime, & seed data
-│   └── migration_sync.sql            #   Skrip migrasi aman untuk menambahkan kolom sinkronisasi & security_alerts
-│
 ├── scripts/                          # SKRIP ADMINISTRASI CLI
-│   ├── setup_local_db.py             #   Inisialisasi sekali jalan user/database PostgreSQL lokal + tarik data awal
-│   ├── manage_vehicles.py            #   CLI CRUD kendaraan terdaftar & penampil log langsung ke Supabase
-│   └── manage_users.py               #   CLI CRUD akun pengguna/petugas langsung ke Supabase
+│   ├── setup_local_db.py             #   Inisialisasi sekali jalan user/database PostgreSQL lokal + akun ADMIN pertama
+│   ├── manage_vehicles.py            #   CLI CRUD kendaraan terdaftar & penampil log (database lokal)
+│   └── manage_users.py               #   CLI CRUD akun pengguna/petugas (database lokal)
 │
 ├── live_alpr/                        # ALAT UJI & MONITOR PERFORMA ALPR KONTINU
 │   ├── live_alpr.py                  #   Server HTTP mandiri (:5051) penguji FPS, stabilitas bacaan, & latensi ALPR
@@ -556,8 +537,6 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
 | `UNREG_MAX_SCANS` | `5` | Batas total pindaian konfirmasi per kendaraan jika hasil OCR berubah-ubah (diambil suara terbanyak) |
 | `UNREG_RESCAN_DELAY` / `UNREG_SESSION_TIMEOUT` | `0.3` / `30.0` | Jeda antar pindaian konfirmasi (detik) dan waktu kedaluwarsa sesi hitung konfirmasi (detik) |
 | `LOCAL_DB_URL` | `"postgresql://smart_gate:...@localhost:5432/smart_gate"` | Connection URI database PostgreSQL lokal di Mini PC |
-| `SYNC_INTERVAL` | `10` | Interval siklus sinkronisasi latar belakang PostgreSQL lokal ↔ Supabase (detik) |
-| `SUPABASE_URL` / `SUPABASE_KEY` | URL & Anon Key Project | Kredensial project Supabase untuk sinkronisasi cloud (kosongkan/placeholder untuk operasi murni lokal) |
 
 ---
 
@@ -616,23 +595,8 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
    python -m smart_gate.vision.camera
    ```
 2. Salin nama kamera yang direkomendasikan ke `CAMERA_NAME` di [`config.py`](config.py).
-3. Atur kredensial Supabase: `SUPABASE_URL` dan `SUPABASE_KEY` pada [`config.py`](config.py) (dipakai `SyncWorker`), (`web_dashboard/supabase_config.js` sudah tidak dipakai dashboard maupun portal `/register`):
-   ```javascript
-   // web_dashboard/supabase_config.js
-   window.SUPABASE_CONFIG = {
-     url: "https://YOUR_PROJECT_ID.supabase.co",
-     anonKey: "YOUR_SUPABASE_ANON_KEY"
-   };
-   ```
 
-### Tahap 4: Inisialisasi Salinan Cloud (Supabase)
-1. Buka proyek Anda di **Supabase Dashboard → SQL Editor**.
-2. Pilih skrip sesuai kondisi proyek:
-   - **Proyek Supabase baru:** Salin seluruh isi [`supabase/schema.sql`](supabase/schema.sql) dan klik **Run** (membuat tabel `users`, `registered_vehicles`, `vehicle_logs`, `security_alerts`, kebijakan RLS, publikasi Realtime, serta akun awal).
-   - **Proyek Supabase lama yang sudah berisi data:** Jalankan [`supabase/migration_sync.sql`](supabase/migration_sync.sql) sekali untuk menambahkan kolom sinkronisasi. Data kendaraan, log, dan akun tidak terhapus, tetapi **bagian 9** menghapus tabel lama `gate_commands` & `system_status` (peninggalan dashboard Netlify yang sudah tidak dipakai).
-3. Supabase bersifat opsional: jika `SUPABASE_URL` dibiarkan placeholder, sistem berjalan 100% lokal tanpa salinan cloud (portal `/register` tetap berfungsi karena menyimpan ke database lokal).
-
-### Tahap 5: Inisialisasi Database Lokal PostgreSQL (Mini PC)
+### Tahap 4: Instal PostgreSQL (Mini PC)
 1. Instal **PostgreSQL (versi 16+)** di Mini PC:
    ```bash
    # Windows via winget:
@@ -642,13 +606,16 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
    sudo apt update && sudo apt install -y postgresql
    ```
    Catat *password superuser* `postgres` yang Anda buat saat instalasi.
-2. Pastikan internet tersambung, lalu jalankan skrip inisialisasi **sekali saja**:
+2. (Opsional) Pasang **pgAdmin** di laptop untuk mengelola data. Di Mini PC produksi PostgreSQL hanya mendengar `localhost`, jadi sambungkan pgAdmin lewat *SSH tunnel* (tab *SSH Tunnel*: host Mini PC, user `capstone7`; tab *Connection*: host `localhost`, port `5432`, database `smart_gate`, user `smart_gate`).
+
+### Tahap 5: Inisialisasi Database Lokal PostgreSQL (Mini PC)
+1. Jalankan skrip inisialisasi **sekali saja** (tidak butuh internet):
    ```bash
    python scripts/setup_local_db.py
-   # Atau non-interaktif:
+   # Atau dengan password superuser langsung:
    python scripts/setup_local_db.py --admin-user postgres --admin-password "PASSWORD_POSTGRES_ANDA"
    ```
-   Skrip ini otomatis membuat role & database sesuai `LOCAL_DB_URL`, mengeksekusi `local_schema.sql`, serta menarik daftar akun petugas dan kendaraan terdaftar dari Supabase sehingga sistem langsung siap beroperasi secara *offline* sesudahnya.
+   Skrip ini membuat role & database sesuai `LOCAL_DB_URL`, mengeksekusi `local_schema.sql`, lalu — jika belum ada akun sama sekali — menanyakan email, nama, dan password **akun ADMIN pertama**. Akun lain bisa ditambah lewat `scripts/manage_users.py` atau langsung di pgAdmin.
 
 ### Tahap 6: Menjalankan Sistem Gerbang Keluar
 ```bash
@@ -674,7 +641,7 @@ python main.py --image uji_alpr/uji1.jpg
   Saat `main.py` berjalan, buka browser dari PC/Tablet/HP di jaringan WiFi/LAN yang sama ke alamat yang tercetak di terminal:
   - Dashboard Petugas: `http://<IP-Mini-PC>:5050`
   - Portal Mandiri Civitas: `http://<IP-Mini-PC>:5050/register`
-  - *Akun Demo Awal (dari `schema.sql`):* `admin@untirta.ac.id` / `admin123` (Role: `ADMIN`) atau `petugas@untirta.ac.id` / `petugas123` (Role: `GUEST`; di Supabase tertulis `USER`).
+  - *Akun:* login memakai akun ADMIN yang dibuat saat `setup_local_db.py` (atau akun dari `manage_users.py` / pgAdmin).
 - **Mode Pengembangan UI Saja (Tanpa `main.py`):**
   ```bash
   cd web_dashboard
@@ -788,7 +755,7 @@ python main.py --image uji_alpr/uji1.jpg
 ## 🛠️ Utilitas Administrasi & Pengujian
 
 ### 1. CLI Pengelola Kendaraan & Log (`scripts/manage_vehicles.py`)
-Berinteraksi langsung dengan tabel Supabase (perubahan otomatis ditarik ke Mini PC oleh `SyncWorker`):
+Menulis langsung ke PostgreSQL lokal (perubahan langsung terbaca gerbang; jalankan di Mini PC, mis. `venv/bin/python scripts/manage_vehicles.py --list`):
 ```bash
 # Melihat daftar seluruh kendaraan & status RFID terdaftar:
 python scripts/manage_vehicles.py --list
@@ -799,21 +766,21 @@ python scripts/manage_vehicles.py --add --plate "A 1234 BC" --name "Ahmad Zaki" 
 # Menambah kendaraan mode Auto-Bind (tanpa mengisi --rfid):
 python scripts/manage_vehicles.py --add --plate "B 4567 XYZ" --name "Dr. Budi" --category "LECTURER" --nim "198501012010121001"
 
-# Menghapus kendaraan berdasarkan nomor plat:
+# Menghapus kendaraan (permanen) berdasarkan nomor plat:
 python scripts/manage_vehicles.py --delete "A 1234 BC"
 
-# Melihat 15 riwayat log deteksi gerbang terbaru di Supabase:
+# Melihat 15 riwayat log deteksi gerbang terbaru:
 python scripts/manage_vehicles.py --logs
 ```
 *(Jalankan `python scripts/manage_vehicles.py` tanpa argumen untuk membuka menu interaktif).*
 
 ### 2. CLI Pengelola Akun Pengguna (`scripts/manage_users.py`)
-Mengelola akun login petugas/admin di Supabase:
+Mengelola akun login petugas/admin di PostgreSQL lokal (password disimpan teks biasa; `--list` tidak menampilkan password). Akun juga bisa diubah langsung di pgAdmin:
 ```bash
 # Menampilkan semua user terdaftar:
 python scripts/manage_users.py --list
 
-# Menambahkan akun baru:
+# Menambahkan akun baru / mengubah akun dengan email yang sama (role ADMIN atau GUEST, default GUEST):
 python scripts/manage_users.py --add --name "Petugas Shift Pagi" --email "pagi@untirta.ac.id" --password "rahasia123" --role GUEST
 
 # Menghapus akun berdasarkan email:
@@ -907,20 +874,18 @@ systemctl is-active ModemManager               # Sebaiknya "inactive": ModemMana
 ```
 Uji LCD/serial ESP32 tanpa program gerbang: `sudo systemctl stop smartgate`, lalu `venv/bin/python uji_esp32_minipc/uji_lcd.py --mode 20x4 --port /dev/ttyUSB0`, dan `sudo systemctl start smartgate` setelah selesai.
 
-### 6. Database PostgreSQL Lokal & Salinan Supabase
+### 6. Database PostgreSQL Lokal
 ```bash
 systemctl status postgresql --no-pager
 psql "postgresql://smart_gate@localhost/smart_gate"     # Masuk ke database (password = LOCAL_DB_URL di config.py)
 ```
 Query yang berguna di dalam `psql`:
 ```sql
-SELECT COUNT(*) AS log_belum_terkirim FROM vehicle_logs WHERE NOT synced;     -- antrean ke Supabase (0 = tersinkron)
 SELECT created_at, plate, status, method FROM vehicle_logs ORDER BY created_at DESC LIMIT 10;  -- 10 log terakhir
-SELECT plate, owner, rfid_uid FROM registered_vehicles WHERE NOT deleted ORDER BY plate;         -- kendaraan terdaftar
-SELECT plate, deleted FROM registered_vehicles WHERE dirty;                   -- perubahan kendaraan yang belum terkirim
-SELECT COUNT(*) FROM security_alerts WHERE NOT synced;                         -- notifikasi keamanan yang belum terkirim
+SELECT plate, owner, rfid_uid FROM registered_vehicles ORDER BY plate;       -- kendaraan terdaftar
+SELECT name, email, role FROM users ORDER BY role, email;                     -- akun dashboard
 ```
-Keluar dari `psql` dengan `\q`. Log sinkronisasi juga terlihat di `journalctl -u smartgate | grep SYNC`.
+Keluar dari `psql` dengan `\q`. Log yang sempat gagal masuk database (PostgreSQL mati) ada di `/opt/smartgate/logs/log_gagal_db.jsonl`.
 
 ### 7. Sumber Daya & Jaringan Mini PC
 ```bash

@@ -1,20 +1,25 @@
 """
-Database Gerbang Keluar (Lokal-First + Sinkronisasi Supabase)
+Database Gerbang Keluar (PostgreSQL lokal Mini PC saja)
 
 Alur data:
-1. Verifikasi plat + RFID membaca database lokal PostgreSQL (instan, tetap jalan saat offline).
-2. Log kendaraan disimpan ke database lokal, lalu sync_worker.py mengirimnya ke Supabase.
-3. Pendaftaran kendaraan dari portal /register (Supabase) ditarik dari Supabase setiap SYNC_INTERVAL detik,
-   dan langsung ditarik saat plat tidak ditemukan (mendukung pendaftaran beberapa detik yang lalu).
+1. Verifikasi plat + RFID membaca database lokal PostgreSQL (instan, tetap jalan tanpa internet).
+2. Log kendaraan disimpan ke database lokal. Jika PostgreSQL mati, log ditulis ke FALLBACK_LOG_FILE
+   (JSON per baris) agar tidak hilang.
+3. Pendaftaran portal /register & dashboard langsung masuk database lokal (langsung terbaca gerbang).
 4. Perintah buka gerbang / HMI dari dashboard (API lokal) masuk ke satu antrean untuk main.py.
 """
 
+import os
+import json
 import time
 import queue
-import requests
+from datetime import datetime
 import config
+from smart_gate import PROJECT_ROOT
 from smart_gate.database.local_db import LocalDB, LocalDBError, normalize_plate, clean_rfid
-from smart_gate.database.sync_worker import SyncWorker
+
+# Cadangan log saat PostgreSQL tidak dapat diakses (masukkan manual lewat pgAdmin bila perlu)
+FALLBACK_LOG_FILE = os.path.join(PROJECT_ROOT, "logs", "log_gagal_db.jsonl")
 
 VALID_CATEGORIES = ("STUDENT", "LECTURER", "ACADEMIC COMMUNITY", "OTHERS")
 
@@ -54,7 +59,6 @@ class GateDatabase:
     def __init__(self):
         self.local = LocalDB()
         self.commands = queue.Queue()
-        self.sync = SyncWorker(self.local)
         self.status_provider = None  # SystemStatus.snapshot, diset main.py (halaman HMI)
         self.camera = None           # CameraStream, diset main.py (fokus & refresh kamera dari dashboard)
         self._last_db_warning = 0.0
@@ -73,17 +77,12 @@ class GateDatabase:
             raise
 
     # ── Verifikasi Gerbang (dipakai main.py) ───────
-    def lookup_vehicle(self, plate_text: str, allow_refresh: bool = True) -> dict:
-        """
-        Cocokkan plat hasil OCR dengan kendaraan terdaftar (mengabaikan spasi & huruf besar/kecil).
-        allow_refresh=False: jangan tarik daftar kendaraan Supabase bila plat tidak ditemukan (pindai ulang cepat).
-        """
+    def lookup_vehicle(self, plate_text: str) -> dict:
+        """Cocokkan plat hasil OCR dengan kendaraan terdaftar (mengabaikan spasi & huruf besar/kecil)."""
         if not normalize_plate(plate_text):
             return _unregistered(plate_text)
         try:
             row = self._find_plate(plate_text)
-            if row is None and allow_refresh and self.sync.refresh_vehicles_now():
-                row = self._find_plate(plate_text)  # Siapa tahu baru saja daftar via portal /register / QR HP
         except LocalDBError:
             return _unregistered(plate_text, reason="DB_OFFLINE")
         return _vehicle_info(row) if row else _unregistered(plate_text)
@@ -118,7 +117,6 @@ class GateDatabase:
             except LocalDBError as e:
                 self._warn_db(e)
                 return _unregistered(plate_text, target_rfid, reason="DB_OFFLINE")
-            self.sync.request_sync()
             print(f"  [AUTO-BIND OK] Kartu RFID '{target_rfid}' resmi terikat ke plat '{info['plate']}'!")
             return {**result, "verified": True, "auto_bound": True, "reason": "AUTO_BOUND"}
 
@@ -130,7 +128,7 @@ class GateDatabase:
     def log_vehicle(self, plate_text: str, confidence: float = 100.0, region: str = "id", direction: str = None,
                     method: str = "ALPR", custom_info: dict = None) -> dict:
         """
-        Simpan log kendaraan ke database lokal (lalu dikirim ke Supabase oleh sync worker).
+        Simpan log kendaraan ke database lokal (cadangan file FALLBACK_LOG_FILE jika PostgreSQL mati).
         Jika kendaraan TIDAK TERDAFTAR tetapi sempat men-tap kartu RFID, UID disimpan pada nim_nip
         dengan format 'RFID:<UID>' agar Quick-Register di dashboard dapat mengisi Plat + RFID otomatis.
         """
@@ -166,27 +164,22 @@ class GateDatabase:
 
         try:
             self.local.insert_log(payload)
-            sync_note = "dikirim ke Supabase di latar belakang" if self.sync.online else "antre, dikirim saat internet tersedia"
-            print(f"  [DB LOKAL OK] Log tersimpan ({sync_note}).")
-            self.sync.request_sync()
+            print("  [DB LOKAL OK] Log tersimpan.")
         except LocalDBError as e:
             self._warn_db(e)
-            self._post_log_direct(payload)
+            self._save_log_fallback(payload)
         return payload
 
-    def _post_log_direct(self, payload: dict):
-        """Cadangan saat PostgreSQL lokal mati: kirim log langsung ke Supabase agar tidak hilang."""
-        if not self.sync.enabled:
-            return
+    def _save_log_fallback(self, payload: dict):
+        """PostgreSQL mati: simpan log ke file JSON per baris agar tidak hilang."""
         try:
-            res = requests.post(f"{self.sync.url}/rest/v1/vehicle_logs", headers=self.sync.headers,
-                                json=payload, timeout=6)
-            if res.status_code in (200, 201):
-                print("  [SUPABASE OK] Log dikirim langsung ke Supabase (database lokal tidak tersedia).")
-                return
-        except requests.RequestException:
-            pass
-        print("  [ERROR] Log tidak tersimpan: database lokal & Supabase sama-sama tidak tersedia.")
+            os.makedirs(os.path.dirname(FALLBACK_LOG_FILE), exist_ok=True)
+            with open(FALLBACK_LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(json.dumps({**payload, "created_at": datetime.now().astimezone().isoformat(timespec="seconds")},
+                                   ensure_ascii=False) + "\n")
+            print(f"  [WARN] Log disimpan sementara ke {FALLBACK_LOG_FILE} (database lokal tidak tersedia).")
+        except OSError as e:
+            print(f"  [ERROR] Log tidak tersimpan: database lokal mati & file cadangan gagal ditulis ({e}).")
 
     def get_pending_gate_command(self):
         """Ambil 1 perintah buka gerbang / HMI (dashboard lokal) tanpa menunggu."""
@@ -198,9 +191,6 @@ class GateDatabase:
     # ── API Dashboard Lokal (dipakai stream_server.py) ──
     def login(self, email: str, password: str):
         user = self.local.authenticate(email, password)
-        if not user and self.sync.refresh_users_now():
-            # Akun baru / email / password baru diganti di Supabase: cek ulang setelah tarik segera
-            user = self.local.authenticate(email, password)
         if not user:
             return None
         token = self.local.create_session(user["email"])
@@ -243,15 +233,11 @@ class GateDatabase:
             {"plate": plate, "owner": owner, "category": category,
              "nim_nip": (data.get("nim_nip") or "").strip(), "rfid_uid": rfid},
             vehicle_id=vehicle_id)
-        self.sync.request_sync()
         return row
 
     def register_public(self, values: dict):
         """Portal /register (sudah divalidasi public_api). None jika plat sudah terdaftar."""
-        row = self.local.register_vehicle(values)
-        if row:
-            self.sync.request_sync()
-        return row
+        return self.local.register_vehicle(values)
 
     def lookup_public(self, q: str):
         """Cari satu kendaraan untuk portal /register: plat (dinormalisasi) lalu NIM/NIP persis."""
@@ -262,9 +248,7 @@ class GateDatabase:
         return row or self.local.find_vehicle_by_nim(q)
 
     def delete_vehicle(self, vehicle_id) -> bool:
-        ok = self.local.mark_vehicle_deleted(vehicle_id)
-        self.sync.request_sync()
-        return ok
+        return self.local.delete_vehicle(vehicle_id)
 
     def open_gate(self, operator_name: str, reason: str = "", plate: str = ""):
         """Perintah buka gerbang dari dashboard lokal: langsung masuk antrean (tanpa lewat internet)."""
@@ -280,9 +264,5 @@ class GateDatabase:
         provider = getattr(self, "status_provider", None)
         return provider() if provider else None
 
-    def status(self) -> dict:
-        return {**self.sync.status(), "local_db": self.local.available}
-
     def close(self):
-        self.sync.stop()
         self.local.close()

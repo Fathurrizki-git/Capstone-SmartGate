@@ -1,9 +1,9 @@
 """
 Database Lokal PostgreSQL (Mini PC Gerbang Keluar)
 
-Seluruh operasi gerbang (verifikasi plat + RFID, log, login dashboard lokal) membaca
-dan menulis ke database lokal ini terlebih dahulu, sehingga gerbang tetap berfungsi
-walaupun internet terputus. Sinkronisasi ke Supabase dikerjakan sync_worker.py.
+Satu-satunya database sistem: verifikasi plat + RFID, log, akun & sesi dashboard, portal /register.
+Gerbang tetap berfungsi tanpa internet. Dikelola langsung lewat pgAdmin, dibackup harian
+oleh scripts/backup_db.py.
 
 Tabel dibuat otomatis dari local_schema.sql saat pertama kali terhubung.
 """
@@ -12,7 +12,6 @@ import os
 import uuid
 import hmac
 import secrets
-import hashlib
 from datetime import datetime, timedelta, timezone
 import config
 
@@ -27,29 +26,6 @@ except ImportError:
     CONNECTION_ERRORS = ()
 
 SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "local_schema.sql")
-# Migrasi password lama (kolom password_hash PBKDF2) -> satu kolom `password` teks biasa.
-# Selama masih ada akun tanpa password teks biasa: password_hash dipertahankan (boleh NULL) agar akun itu
-# tetap bisa login (lalu otomatis dikonversi). Begitu semua akun punya password: password_hash di-DROP,
-# password menjadi NOT NULL + tidak boleh kosong. Dijalankan saat start, setelah pull akun & konversi login.
-PASSWORD_MIGRATION_SQL = """
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM information_schema.columns
-             WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'password_hash') THEN
-    IF EXISTS (SELECT 1 FROM users WHERE COALESCE(password, '') = '') THEN
-      ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
-      ALTER TABLE users DROP CONSTRAINT IF EXISTS users_password_check;
-      ALTER TABLE users ADD CONSTRAINT users_password_check
-        CHECK (COALESCE(password, '') <> '' OR COALESCE(password_hash, '') <> '');
-      RETURN;
-    END IF;
-    ALTER TABLE users DROP COLUMN password_hash;
-  END IF;
-  ALTER TABLE users ALTER COLUMN password SET NOT NULL;
-  ALTER TABLE users DROP CONSTRAINT IF EXISTS users_password_check;
-  ALTER TABLE users ADD CONSTRAINT users_password_check CHECK (password <> '');
-END $$;
-"""
 VEHICLE_FIELDS = ("plate", "owner", "category", "nim_nip", "rfid_uid")
 LOG_FIELDS = ("plate", "name", "category", "nim_nip", "status", "method", "direction", "confidence", "region")
 # Status log kejadian gagal sebelum verifikasi (bukan kendaraan keluar; tidak dihitung di Trendline)
@@ -97,8 +73,7 @@ class LocalDBError(Exception):
 
 
 def normalize_role(role) -> str:
-    """Hanya dua role akun dashboard: ADMIN dan GUEST (nilai lain, mis. USER/SATPAM lama, dianggap GUEST).
-    Supabase masih memakai USER (CHECK di sana) -> diterjemahkan GUEST saat ditarik."""
+    """Hanya dua role akun dashboard: ADMIN dan GUEST (nilai lain, mis. USER/SATPAM lama, dianggap GUEST)."""
     return "ADMIN" if str(role or "").strip().upper() == "ADMIN" else "GUEST"
 
 
@@ -120,23 +95,8 @@ def clean_rfid(val) -> str:
 
 
 def password_matches(password: str, user: dict) -> bool:
-    """Cocokkan password yang diketik dengan baris users: kolom `password` (teks biasa) jika terisi,
-    selain itu `password_hash` format lama PBKDF2 (masa transisi)."""
-    password = password or ""
-    stored = user.get("password") or ""
-    if stored:
-        return hmac.compare_digest(password.encode(), stored.encode())
-    return verify_password(password, user.get("password_hash") or "")
-
-
-def verify_password(password: str, stored: str) -> bool:
-    """Hash lama pbkdf2_sha256$iterasi$salt$digest (sebelum password disimpan teks biasa)."""
-    try:
-        _, iterations, salt, digest = stored.split("$")
-        check = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(iterations)).hex()
-        return hmac.compare_digest(check, digest)
-    except (ValueError, AttributeError):
-        return False
+    """Password diketik == kolom users.password (teks biasa), dibandingkan waktu-konstan."""
+    return hmac.compare_digest((password or "").encode(), (user.get("password") or "").encode())
 
 
 class LocalDB:
@@ -145,7 +105,6 @@ class LocalDB:
     def __init__(self, conninfo: str = None):
         self.pool = None
         self._schema_ready = False
-        self._password_hash_present = True   # diperiksa ulang oleh _finish_password_migration()
 
         if not HAS_PSYCOPG:
             print("[ERROR] Driver PostgreSQL belum terpasang (pip install -r requirements.txt).")
@@ -153,7 +112,7 @@ class LocalDB:
 
         conninfo = conninfo or getattr(config, 'LOCAL_DB_URL', '')
         # Pool tetap mencoba menyambung di background bila PostgreSQL belum menyala
-        # Zona waktu sesi diset Asia/Jakarta (+07) agar seragam dengan Supabase
+        # Zona waktu sesi diset Asia/Jakarta (+07): created_at tampil dalam WIB di pgAdmin & dashboard
         self.pool = ConnectionPool(
             conninfo,
             min_size=1,
@@ -177,8 +136,7 @@ class LocalDB:
             schema_sql = f.read()
         try:
             with self.pool.connection() as conn:
-                conn.execute(schema_sql)
-                self._finish_password_migration(conn=conn, startup=True)
+                conn.execute(schema_sql)   # satu string = satu transaksi (gagal -> tidak ada yang berubah)
                 # Log lama yang memicu peringatan dicatat ke security_alerts (idempoten).
                 # Gagal di sini tidak boleh membuat database dianggap offline (gerbang tetap jalan).
                 try:
@@ -190,30 +148,6 @@ class LocalDB:
         except Exception as e:
             raise LocalDBError(_first_line(e))
         self._schema_ready = True
-
-    def _finish_password_migration(self, conn=None, startup=False):
-        """Hapus kolom password_hash jika semua akun sudah punya password teks biasa (lihat PASSWORD_MIGRATION_SQL)."""
-        if not self._password_hash_present:
-            return
-        def run(c):
-            had_hash = c.execute(
-                "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
-                "AND table_name = 'users' AND column_name = 'password_hash'").fetchone() is not None
-            c.execute(PASSWORD_MIGRATION_SQL)
-            pending = c.execute(
-                "SELECT email FROM users WHERE COALESCE(password, '') = '' ORDER BY email").fetchall()
-            self._password_hash_present = bool(pending)
-            if pending and startup:
-                print(f"[WARN] {len(pending)} akun belum punya password teks biasa (masih hash lama): "
-                      f"{', '.join(r['email'] for r in pending)}. Akun ini otomatis dikonversi saat login "
-                      f"berhasil, atau isi kolom password di pgAdmin. Kolom password_hash dihapus setelah semua terisi.")
-            elif had_hash and not pending:
-                print("[OK] Semua akun memakai password teks biasa: kolom users.password_hash dihapus.")
-        if conn is not None:
-            run(conn)
-        else:
-            with self.pool.connection() as c:
-                run(c)
 
     def _query(self, sql, params=(), one=False):
         if self.pool is None:
@@ -244,22 +178,21 @@ class LocalDB:
     # ── Kendaraan Terdaftar ────────────────────────
     def find_vehicle_by_plate(self, plate: str):
         return self._query(
-            "SELECT * FROM registered_vehicles WHERE plate_norm = %s AND NOT deleted",
+            "SELECT * FROM registered_vehicles WHERE plate_norm = %s",
             (normalize_plate(plate),), one=True)
 
     def find_vehicle_by_rfid(self, rfid_uid: str):
         return self._query(
-            "SELECT * FROM registered_vehicles WHERE rfid_uid = %s AND NOT deleted",
+            "SELECT * FROM registered_vehicles WHERE rfid_uid = %s",
             (clean_rfid(rfid_uid),), one=True)
 
-    def list_vehicles(self, include_deleted=False):
-        where = "" if include_deleted else "WHERE NOT deleted"
-        return self._query(f"SELECT * FROM registered_vehicles {where} ORDER BY id DESC")
+    def list_vehicles(self):
+        return self._query("SELECT * FROM registered_vehicles ORDER BY id DESC")
 
     def save_vehicle(self, data: dict, vehicle_id=None) -> dict:
         """
-        Tambah / ubah kendaraan dari gerbang atau dashboard lokal (ditandai dirty untuk dikirim ke Supabase).
-        Plat yang pernah dihapus lokal (belum terkirim) dihidupkan kembali agar tidak bentrok UNIQUE.
+        Tambah / ubah kendaraan dari dashboard ADMIN atau Quick Registration.
+        Tanpa vehicle_id: plat yang sudah ada diperbarui (bukan ditolak), plat baru ditambahkan.
         """
         values = {k: data.get(k) for k in VEHICLE_FIELDS}
         values["rfid_uid"] = clean_rfid(values["rfid_uid"]) or None
@@ -275,27 +208,24 @@ class LocalDB:
             row = self._query(
                 """UPDATE registered_vehicles
                    SET plate = %(plate)s, owner = %(owner)s, category = %(category)s, nim_nip = %(nim_nip)s,
-                       rfid_uid = %(rfid_uid)s, updated_at = NOW(), dirty = TRUE, deleted = FALSE
+                       rfid_uid = %(rfid_uid)s, updated_at = NOW()
                    WHERE id = %(id)s RETURNING *""",
                 {**values, "id": vehicle_id}, one=True)
             if row:
                 return row
         return self._query(
-            """INSERT INTO registered_vehicles (plate, owner, category, nim_nip, rfid_uid, dirty)
-               VALUES (%(plate)s, %(owner)s, %(category)s, %(nim_nip)s, %(rfid_uid)s, TRUE) RETURNING *""",
+            """INSERT INTO registered_vehicles (plate, owner, category, nim_nip, rfid_uid)
+               VALUES (%(plate)s, %(owner)s, %(category)s, %(nim_nip)s, %(rfid_uid)s) RETURNING *""",
             values, one=True)
 
     def register_vehicle(self, values: dict):
-        """Pendaftaran portal publik /register: hanya plat BARU (atau yang sudah dihapus lokal).
-        Atomik (ON CONFLICT), jadi dua pendaftaran plat sama bersamaan tidak saling menimpa.
+        """Pendaftaran portal publik /register: hanya plat BARU.
+        Atomik (ON CONFLICT DO NOTHING), jadi dua pendaftaran plat sama bersamaan tidak saling menimpa.
         Mengembalikan baris baru, atau None jika plat sudah terdaftar."""
         return self._query(
-            """INSERT INTO registered_vehicles (plate, owner, category, nim_nip, rfid_uid, dirty)
-               VALUES (%(plate)s, %(owner)s, %(category)s, %(nim_nip)s, NULL, TRUE)
-               ON CONFLICT (plate_norm) DO UPDATE
-                   SET plate = EXCLUDED.plate, owner = EXCLUDED.owner, category = EXCLUDED.category,
-                       nim_nip = EXCLUDED.nim_nip, rfid_uid = NULL, updated_at = NOW(), dirty = TRUE, deleted = FALSE
-                   WHERE registered_vehicles.deleted
+            """INSERT INTO registered_vehicles (plate, owner, category, nim_nip, rfid_uid)
+               VALUES (%(plate)s, %(owner)s, %(category)s, %(nim_nip)s, NULL)
+               ON CONFLICT (plate_norm) DO NOTHING
                RETURNING *""",
             values, one=True)
 
@@ -303,94 +233,19 @@ class LocalDB:
         """Kendaraan terbaru milik NIM/NIP (tanpa beda huruf besar/kecil & spasi)."""
         return self._query(
             """SELECT * FROM registered_vehicles
-               WHERE LOWER(TRIM(nim_nip)) = LOWER(TRIM(%s)) AND NOT deleted ORDER BY id DESC LIMIT 1""",
+               WHERE LOWER(TRIM(nim_nip)) = LOWER(TRIM(%s)) ORDER BY id DESC LIMIT 1""",
             (nim_nip,), one=True)
 
     def bind_rfid(self, vehicle_id, rfid_uid: str):
         return self._query(
-            """UPDATE registered_vehicles SET rfid_uid = %s, updated_at = NOW(), dirty = TRUE
+            """UPDATE registered_vehicles SET rfid_uid = %s, updated_at = NOW()
                WHERE id = %s RETURNING *""",
             (clean_rfid(rfid_uid), vehicle_id), one=True)
 
-    def mark_vehicle_deleted(self, vehicle_id) -> bool:
-        # rfid_uid dilepas agar kartu dapat langsung dipakai kendaraan lain
-        row = self._query(
-            """UPDATE registered_vehicles SET deleted = TRUE, dirty = TRUE, rfid_uid = NULL, updated_at = NOW()
-               WHERE id = %s RETURNING id""",
-            (vehicle_id,), one=True)
+    def delete_vehicle(self, vehicle_id) -> bool:
+        """Hapus permanen (kartu RFID-nya otomatis bebas dipakai kendaraan lain)."""
+        row = self._query("DELETE FROM registered_vehicles WHERE id = %s RETURNING id", (vehicle_id,), one=True)
         return row is not None
-
-    # ── Sinkronisasi Kendaraan (dipakai sync_worker.py) ──
-    def dirty_vehicles(self):
-        return self._query("SELECT * FROM registered_vehicles WHERE dirty ORDER BY id")
-
-    def mark_vehicle_synced(self, vehicle_id, remote_id=None):
-        self._query(
-            "UPDATE registered_vehicles SET dirty = FALSE, remote_id = COALESCE(%s, remote_id) WHERE id = %s",
-            (remote_id, vehicle_id))
-
-    def purge_vehicle(self, vehicle_id):
-        self._query("DELETE FROM registered_vehicles WHERE id = %s", (vehicle_id,))
-
-    def apply_remote_vehicles(self, remote_rows: list) -> dict:
-        """
-        Samakan data lokal dengan daftar kendaraan Supabase.
-        - Baris lokal yang belum terkirim (dirty) tidak ditimpa, kecuali versi Supabase lebih baru.
-        - Baris yang sudah dihapus di Supabase ikut dihapus di lokal.
-        """
-        stats = {"inserted": 0, "updated": 0, "deleted": 0, "skipped": 0}
-        local_rows = self.list_vehicles(include_deleted=True)
-        by_remote = {r["remote_id"]: r for r in local_rows if r["remote_id"] is not None}
-        by_plate = {r["plate_norm"]: r for r in local_rows}
-        remote_ids = set()
-
-        for rv in remote_rows:
-            remote_ids.add(rv["id"])
-            local = by_remote.get(rv["id"]) or by_plate.get(normalize_plate(rv.get("plate", "")))
-            values = {k: rv.get(k) for k in VEHICLE_FIELDS}
-            values["rfid_uid"] = clean_rfid(values["rfid_uid"]) or None
-            remote_updated = _parse_ts(rv.get("updated_at")) or _parse_ts(rv.get("created_at"))
-
-            try:
-                if local is None:
-                    self._query(
-                        """INSERT INTO registered_vehicles
-                           (remote_id, plate, owner, category, nim_nip, rfid_uid, created_at, updated_at)
-                           VALUES (%(remote_id)s, %(plate)s, %(owner)s, %(category)s, %(nim_nip)s, %(rfid_uid)s,
-                                   COALESCE(%(created_at)s, NOW()), COALESCE(%(updated_at)s, NOW()))""",
-                        {**values, "remote_id": rv["id"], "created_at": _parse_ts(rv.get("created_at")),
-                         "updated_at": remote_updated})
-                    stats["inserted"] += 1
-                    continue
-
-                remote_is_newer = rv.get("updated_at") is not None and remote_updated and remote_updated > local["updated_at"]
-                if local["dirty"] and not remote_is_newer:
-                    stats["skipped"] += 1  # Perubahan lokal menang, akan dikirim pada putaran berikutnya
-                    continue
-
-                changed = any((local.get(k) or None) != (values[k] or None) for k in VEHICLE_FIELDS) \
-                    or local["remote_id"] != rv["id"] or local["deleted"] or local["dirty"]
-                if changed:
-                    self._query(
-                        """UPDATE registered_vehicles
-                           SET remote_id = %(remote_id)s, plate = %(plate)s, owner = %(owner)s, category = %(category)s,
-                               nim_nip = %(nim_nip)s, rfid_uid = %(rfid_uid)s, updated_at = COALESCE(%(updated_at)s, NOW()),
-                               dirty = FALSE, deleted = FALSE
-                           WHERE id = %(id)s""",
-                        {**values, "remote_id": rv["id"], "updated_at": remote_updated, "id": local["id"]})
-                    stats["updated"] += 1
-            except Exception as e:
-                if isinstance(e, LocalDBError):
-                    raise
-                stats["skipped"] += 1
-                print(f"  [SYNC WARN] Kendaraan '{rv.get('plate')}' dari Supabase tidak dapat disimpan lokal: "
-                      f"{_first_line(e)}")
-
-        for local in local_rows:
-            if local["remote_id"] is not None and local["remote_id"] not in remote_ids and not local["dirty"]:
-                self.purge_vehicle(local["id"])
-                stats["deleted"] += 1
-        return stats
 
     # ── Log Kendaraan ──────────────────────────────
     def insert_log(self, payload: dict) -> dict:
@@ -420,12 +275,6 @@ class LocalDB:
             (since, until, list(GATE_EVENT_STATUSES), int(limit)))
         return [r["created_at"] for r in rows]
 
-    def pending_logs(self, limit=100):
-        return self._query("SELECT * FROM vehicle_logs WHERE NOT synced ORDER BY id LIMIT %s", (int(limit),))
-
-    def count_pending_logs(self) -> int:
-        return self._query("SELECT COUNT(*) AS n FROM vehicle_logs WHERE NOT synced", one=True)["n"]
-
     # ── Security Notification (tabel security_alerts) ──
     # Isi notifikasi dibuat dari vehicle_logs (aturan sama dengan alertFromLog() di dashboard).
     def refresh_security_alerts(self, log_id=None, conn=None) -> int:
@@ -437,73 +286,25 @@ class LocalDB:
         self._query(sql, params)
         return 0
 
-    def pending_security_alerts(self, limit=100):
-        """Notifikasi yang belum terkirim ke Supabase."""
-        return self._query("SELECT * FROM security_alerts WHERE NOT synced ORDER BY created_at LIMIT %s", (int(limit),))
-
-    def mark_security_alerts_synced(self, log_uuids: list):
-        if log_uuids:
-            self._query("UPDATE security_alerts SET synced = TRUE WHERE log_uuid = ANY(%s::uuid[])",
-                        ([str(u) for u in log_uuids],))
-
-    def mark_logs_synced(self, log_ids: list):
-        if log_ids:
-            self._query("UPDATE vehicle_logs SET synced = TRUE WHERE id = ANY(%s)", (list(log_ids),))
-
     # ── Akun Petugas & Sesi Login ──────────────────
-    def apply_remote_users(self, remote_users: list) -> int:
-        """Salin akun dari Supabase (password teks biasa); baris hanya ditulis ulang jika ada yang berubah."""
-        if not remote_users:
-            # Daftar kosong biasanya karena RLS/policy SELECT tabel users di Supabase, bukan karena
-            # semua akun dihapus: jangan kosongkan akun lokal (dashboard tidak bisa login sama sekali).
-            print("  [SYNC WARN] Supabase mengembalikan 0 akun users (cek RLS policy SELECT). Akun lokal dipertahankan.")
-            return 0
-        local = {u["email"].strip().lower(): u for u in self._query("SELECT * FROM users")}
-        seen = set()
-        for ru in remote_users:
-            email = (ru.get("email") or "").strip().lower()
-            if not email or not ru.get("password"):
-                continue
-            seen.add(email)
-            current = local.get(email)
-            role = normalize_role(ru.get("role"))
-            if (current is not None and current["password"] == ru["password"]
-                    and current["name"] == ru.get("name") and current["role"] == role
-                    and not current["local_only"]):
-                continue
-            self._query(
-                """INSERT INTO users (remote_id, name, email, password, role, local_only, updated_at)
-                   VALUES (%s, %s, %s, %s, %s, FALSE, NOW())
-                   ON CONFLICT (email) DO UPDATE SET remote_id = EXCLUDED.remote_id, name = EXCLUDED.name,
-                       password = EXCLUDED.password, role = EXCLUDED.role,
-                       local_only = FALSE, updated_at = NOW()""",
-                (ru.get("id"), ru.get("name") or email, email, ru["password"], role))
-        for email in set(local) - seen:
-            if not local[email]["local_only"]:   # akun lokal (--local) tidak ikut dihapus
-                self._query("DELETE FROM users WHERE id = %s", (local[email]["id"],))
-        self._finish_password_migration()
-        return len(seen)
-
-    # ── Akun lokal (dibuat langsung di Mini PC, tidak dari Supabase) ──
     def list_users(self):
-        return self._query("SELECT id, name, email, role, local_only, updated_at FROM users ORDER BY id")
+        return self._query("SELECT id, name, email, role, updated_at FROM users ORDER BY id")
 
-    def add_local_user(self, name: str, email: str, password: str, role: str) -> bool:
-        """Tambah/ubah akun langsung di PostgreSQL lokal. False jika email milik akun dari Supabase."""
+    def add_user(self, name: str, email: str, password: str, role: str) -> bool:
+        """Tambah akun, atau ubah nama/password/role jika email sudah ada. True = tersimpan."""
         email = (email or "").strip().lower()
         row = self._query(
-            """INSERT INTO users (name, email, password, role, local_only, updated_at)
-               VALUES (%s, %s, %s, %s, TRUE, NOW())
+            """INSERT INTO users (name, email, password, role, updated_at)
+               VALUES (%s, %s, %s, %s, NOW())
                ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name, password = EXCLUDED.password,
                    role = EXCLUDED.role, updated_at = NOW()
-               WHERE users.local_only
                RETURNING id""",
             (name, email, password, normalize_role(role)), one=True)
         return row is not None
 
-    def delete_local_user(self, email: str) -> bool:
-        """Hapus akun lokal (beserta sesinya). Akun dari Supabase tidak bisa dihapus di sini."""
-        row = self._query("DELETE FROM users WHERE email = %s AND local_only RETURNING id",
+    def delete_user(self, email: str) -> bool:
+        """Hapus akun (sesi login-nya ikut terhapus)."""
+        row = self._query("DELETE FROM users WHERE LOWER(TRIM(email)) = %s RETURNING id",
                           ((email or "").strip().lower(),), one=True)
         return row is not None
 
@@ -512,7 +313,7 @@ class LocalDB:
 
     def authenticate(self, email: str, password: str):
         """Login dashboard. Email dicocokkan tanpa beda huruf besar/kecil & spasi (akun hasil INSERT pgAdmin);
-        password harus sama persis. Hash lama yang cocok langsung diganti teks biasa."""
+        password harus sama persis."""
         email = (email or "").strip().lower()
         if not email or not password:
             return None
@@ -520,9 +321,6 @@ class LocalDB:
                            (email,), one=True)
         if not user or not password_matches(password, user):
             return None
-        if not user["password"]:   # masih hash lama -> simpan sebagai teks biasa
-            self._query("UPDATE users SET password = %s WHERE id = %s", (password, user["id"]))
-            self._finish_password_migration()
         user["role"] = normalize_role(user["role"])
         return user
 
@@ -552,14 +350,3 @@ def _first_line(exc) -> str:
     text = str(exc).strip()
     return text.splitlines()[0] if text else exc.__class__.__name__
 
-
-def _parse_ts(value):
-    """Ubah timestamp ISO dari Supabase menjadi datetime (timezone-aware)."""
-    if not value:
-        return None
-    if isinstance(value, datetime):
-        return value
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None

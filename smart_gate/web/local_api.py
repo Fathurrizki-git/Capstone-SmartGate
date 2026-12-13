@@ -16,7 +16,6 @@ Endpoint (semua kecuali /api/login & /api/public/* wajib header  Authorization: 
   POST /api/vehicles         {id?, plate, owner, category, nim_nip, rfid_uid} -> {vehicle}
   POST /api/vehicles/delete  {id}
   POST /api/gate/open        {reason, plate}              -> palang dibuka langsung (tanpa internet)
-  GET  /api/sync                                          -> status database lokal & sinkronisasi Supabase
   GET  /api/system/status                                 -> kondisi gerbang saat ini untuk halaman HMI
                                                              (sensor, palang, LCD, tahap proses, koneksi)
   GET  /api/system/logs?after=<id>                       -> {lines, last_id, reset, capacity}: output terminal main.py (ADMIN)
@@ -111,11 +110,11 @@ def _token(handler) -> str:
 
 
 def _vehicle_out(row):
-    return {**{k: row[k] for k in VEHICLE_KEYS}, "synced": not row["dirty"]}
+    return {k: row[k] for k in VEHICLE_KEYS}
 
 
 def _log_out(row):
-    return {**{k: row[k] for k in LOG_KEYS}, "synced": row["synced"]}
+    return {k: row[k] for k in LOG_KEYS}
 
 
 def _too_many(handler, wait: int):
@@ -171,7 +170,8 @@ def handle(handler, method: str, path: str, db):
             if public_api.login_fail_ip.retry_after(ip):
                 print(f"  [WARN] Login dashboard gagal berulang dari IP {ip}: diblokir sementara.")
             if db.local.count_users() == 0:
-                msg = "Belum ada akun di database lokal. Sambungkan internet sekali agar akun tersinkron dari Supabase."
+                msg = ("Belum ada akun di database. Buat akun ADMIN: python scripts/manage_users.py --add "
+                       "--role ADMIN, atau INSERT INTO users di pgAdmin.")
             else:
                 msg = "Email atau password salah."
             return send_json(handler, 401, {"error": msg})
@@ -238,8 +238,6 @@ def handle(handler, method: str, path: str, db):
                 return send_json(handler, 409, {"error": blocked})
             db.open_gate(user["name"], body.get("reason", ""), body.get("plate", ""))
             return send_json(handler, 200, {"ok": True})
-        if method == "GET" and path == "/api/sync":
-            return send_json(handler, 200, db.status())
         if method == "GET" and path == "/api/system/status":
             snap = db.system_status()
             if snap is None:

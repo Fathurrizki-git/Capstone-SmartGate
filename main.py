@@ -54,13 +54,13 @@ class SmartParkingExitGate:
         print("  SMART PARKING GATE FT UNTIRTA — GERBANG KELUAR (EXIT ONLY)")
         print("  Sistem Verifikasi: DUAL AUTH (PLAT DAN RFID HARUS MATCH!)")
         print("  Bypass Tamu: Push Button Manual Petugas")
-        print("  Database: POSTGRESQL LOKAL + Sinkron SUPABASE (Arah: OUT / Keluar)")
+        print("  Database: POSTGRESQL LOKAL MINI PC (Arah: OUT / Keluar)")
         print("=" * 65)
 
         # 1. Inisialisasi Perangkat Keras
         self.hw = HardwareManager()
 
-        # 2. Inisialisasi Database Lokal (+ sinkron Supabase di background) & AI API
+        # 2. Inisialisasi Database Lokal & AI API
         self.db = GateDatabase()
         self.api = create_alpr()   # config.ALPR_ENGINE: LOCAL (ONNX di Mini PC) / CLOUD (Plate Recognizer)
 
@@ -281,7 +281,7 @@ class SmartParkingExitGate:
         # 2. Buka Palang Gerbang Keluar (config.SERVO_OPEN_ANGLE)
         self.hw.open_gate()
 
-        # 4. Kirim Data Lengkap ke Supabase (vehicle_logs)
+        # 4. Catat log keluar ke database lokal (vehicle_logs)
         self.db.log_vehicle(
             plate_text=plate,
             confidence=info.get("confidence", 95.0),
@@ -331,7 +331,7 @@ class SmartParkingExitGate:
         # Palang TETAP TERTUTUP demi keamanan
         self.hw.close_gate()
 
-        # Catat kegagalan ke database lokal (disinkron ke Supabase)
+        # Catat kegagalan ke database lokal
         self.db.log_vehicle(
             plate_text=plate,
             confidence=info.get("confidence", 80.0),
@@ -355,7 +355,7 @@ class SmartParkingExitGate:
         )
         self.hw.open_gate()
 
-        # Catat log keluar manual ke database lokal (disinkron ke Supabase)
+        # Catat log keluar manual ke database lokal
         manual_info = {
             "matched": True,
             "plate": "MANUAL-EXIT",
@@ -661,8 +661,8 @@ class SmartParkingExitGate:
         1. Baca Plat Nomor dari Kamera USB.
         2. Minta Pengendara Tap Kartu RFID (atau gunakan initial_rfid jika tap duluan).
         3. Cocokkan: KEDUA parameter (Plat & RFID) HARUS sesuai dengan data yang sama di database.
-        rescan=True: pindai ulang konfirmasi plat tidak terdaftar (tanpa beep, tahan preview singkat,
-        dan tanpa menarik daftar kendaraan Supabase agar secepat mungkin).
+        rescan=True: pindai ulang konfirmasi plat tidak terdaftar (tanpa beep, tahan preview singkat
+        agar secepat mungkin).
         """
         if not rescan:
             print("\n[PROSES VERIFIKASI GANDA] Kendaraan terdeteksi di gerbang keluar...")
@@ -744,7 +744,7 @@ class SmartParkingExitGate:
             return
 
         # 2. Ambil Kartu RFID (Cek juga apakah plat sedang menunggu Auto-Bind kartu baru)
-        veh_precheck = self.db.lookup_vehicle(plate_text, allow_refresh=not rescan)
+        veh_precheck = self.db.lookup_vehicle(plate_text)
         needs_bind = bool(veh_precheck.get("matched") and veh_precheck.get("needs_rfid_bind"))
         if needs_bind:
             print(f"  [AUTO-BIND SIAP \u26a1] Plat '{plate_text}' ({veh_precheck.get('owner_name')}) terdaftar mandiri & menunggu aktivasi kartu RFID pertama!")
@@ -1086,7 +1086,7 @@ class SmartParkingExitGate:
                         print(f"[MODE] Tap RFID {scanned_rfid} diabaikan: selektor di posisi {mode}.")
 
                 # 7. Pemicu Remote Web: perintah HMI / buka palang dari dashboard (API lokal)
-                #    (dipantau thread sync di background, di sini hanya mengambil antrean tanpa menunggu)
+                #    (diisi thread HTTP API lokal, di sini hanya mengambil antrean tanpa menunggu)
                 remote_cmd = self.db.get_pending_gate_command()
                 if remote_cmd:
                     self.handle_remote_command(remote_cmd)

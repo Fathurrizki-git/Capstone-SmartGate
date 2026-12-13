@@ -1,1 +1,1 @@
-"""Database lokal PostgreSQL, verifikasi plat + RFID, & sinkronisasi ke Supabase."""
+"""Database lokal PostgreSQL (satu-satunya database sistem) & verifikasi plat + RFID."""

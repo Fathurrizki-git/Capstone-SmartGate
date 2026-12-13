@@ -3,7 +3,7 @@ Konfigurasi Sistem Smart Parking Gate FT UNTIRTA
 Arsitektur: Mini PC (Pemrosesan Utama) + ESP32 (Kontrol I/O Gerbang) via USB Serial
 Komponen:
   Terhubung ke Mini PC (USB):
-    1. Mini PC (ALPR, Database Supabase, Web Stream, Logika Gerbang)
+    1. Mini PC (ALPR, Database PostgreSQL Lokal, Web Stream, Logika Gerbang)
     2. Webcam USB
     3. RFID USB 13.56 MHz
     4. ESP32 DevKit (Kabel USB data — Serial 115200)
@@ -107,7 +107,6 @@ UNREG_SESSION_TIMEOUT = 30.0 # Hitungan direset jika tidak ada pindaian selama i
 # ── Database Lokal (PostgreSQL di Mini PC) ─────────
 # Sumber data utama gerbang: tetap berfungsi tanpa internet. Buat database & user-nya: python scripts/setup_local_db.py
 LOCAL_DB_URL = "postgresql://smart_gate:smartgate123@localhost:5432/smart_gate"
-SYNC_INTERVAL = 10           # Interval sinkronisasi database lokal <-> Supabase (detik)
 BACKUP_DIR = "backups/db"    # Folder backup pg_dump harian (scripts/backup_db.py; relatif ke folder proyek atau path absolut)
 BACKUP_KEEP_DAYS = 14        # Backup lebih lama dari ini dihapus saat backup baru berhasil (0 = simpan selamanya)
 PG_BIN_DIR = ""              # Folder pg_dump/pg_restore jika tidak ada di PATH (kosong = cari di PATH)
@@ -118,11 +117,6 @@ LOG_BUFFER_LINES = 1000      # Jumlah baris output main.py terakhir yang ditampi
 LOG_HISTORY_DIR = "logs/system"  # Riwayat peringatan & error System Log (1 file per hari, relatif ke folder proyek)
 LOG_HISTORY_DAYS = 90        # Riwayat lebih lama dari ini dihapus otomatis saat main.py dimulai (0 = simpan selamanya)
 GATE_ID = "EXIT-1"           # ID gerbang di snapshot status (nanti gerbang masuk memakai ID lain)
-
-# ── Database Cloud (Supabase) — Salinan Cloud & Registrasi Mandiri (/register) ──
-# Dapatkan dari: Supabase Dashboard -> Project Settings -> API
-SUPABASE_URL = "https://endnfikkzdixablcpamy.supabase.co"
-SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVuZG5maWtremRpeGFibGNwYW15Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5ODMzNzMsImV4cCI6MjEwNzU1OTM3M30.4AcnOGYLdHVIPDsQlt2bILxOJ2nswr8OPpgfnDCFqN0"
 
 # ── Penyimpanan & Debug ──────────────────────────
 SAVE_RESULTS = True                         # Simpan foto hasil deteksi ke folder output/

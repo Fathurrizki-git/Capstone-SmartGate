@@ -6,7 +6,7 @@ Menggabungkan kondisi saat ini menjadi satu dict (snapshot):
   - Tahap proses (STANDBY, CAPTURE, WAIT_RFID, ...) diatur main.py lewat set_stage().
   - Hasil deteksi terakhir diatur main.py lewat set_result() (sama dengan snapshot Security Notification).
   - Tap kartu RFID dicatat main.py lewat mark_rfid(uid) -> animasi "UID terbaca" + UID tampil sebagai status RFID di HMI
-  - Database lokal & sinkronisasi Supabase dibaca dari GateDatabase.
+  - Kondisi database lokal dibaca dari GateDatabase.
 
 Snapshot dipakai oleh:
   - GET /api/system/status (web/local_api.py)  -> HMI dashboard (real-time, tanpa internet di jaringan lokal)
@@ -79,7 +79,7 @@ class SystemStatus:
             self._rfid_count += 1
             self._rfid_uid = str(uid).strip() if uid else None
 
-    # ── Dibaca API lokal & SyncWorker ──────────────
+    # ── Dibaca API lokal (/api/system/status) ──────
     def snapshot(self) -> dict:
         hw, esp = self.hw, self.hw.esp
         connected = esp.connected
@@ -87,13 +87,6 @@ class SystemStatus:
             stage, detail, since = self._stage, self._stage_detail, self._stage_since
             result = dict(self._result)
             rfid_at, rfid_count, rfid_uid = self._rfid_at, self._rfid_count, self._rfid_uid
-
-        try:
-            sync = self.db.sync
-            cloud = {"enabled": sync.enabled, "online": sync.online,
-                     "last_sync": sync.last_sync.isoformat() if sync.last_sync else None}
-        except Exception:
-            cloud = {"enabled": False, "online": False, "last_sync": None}
 
         return {
             "gate_id": self.gate_id,
@@ -132,7 +125,6 @@ class SystemStatus:
             "lcd": {"cols": hw.lcd.cols, "rows": hw.lcd.rows, "lines": list(hw.lcd.lines)},
             "last_result": result,
             "local_db": bool(getattr(self.db.local, "available", False)),
-            "cloud": cloud,
             "commands": list(HMI_COMMANDS),
             "started_at": self.started_at.isoformat(),
             "time": datetime.now(timezone.utc).isoformat(),

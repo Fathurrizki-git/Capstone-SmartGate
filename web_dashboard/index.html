@@ -1061,7 +1061,7 @@ body.role-limited .hmi-hit{display:none}
         <div class="card-head">
           <div>
             <div class="card-title">Daftar Kendaraan &amp; Kartu RFID Civitas</div>
-            <div class="card-sub">Data real-time dari database PostgreSQL Mini PC (tersinkron ke Supabase)</div>
+            <div class="card-sub">Data real-time dari database PostgreSQL Mini PC</div>
           </div>
           <button type="button" class="btn btn-ghost" id="rv-refresh">Segarkan Data</button>
         </div>
@@ -1203,7 +1203,6 @@ body.role-limited .hmi-hit{display:none}
             <span class="chip"><span class="hmi-dot" id="hmi-dot-esp"></span>ESP32: <b id="hmi-esp">-</b></span>
             <span class="chip"><span class="hmi-dot" id="hmi-dot-mode"></span>Mode: <b id="hmi-mode">-</b></span>
             <span class="chip"><span class="hmi-dot" id="hmi-dot-db"></span>Database: <b id="hmi-db">-</b></span>
-            <span class="chip"><span class="hmi-dot" id="hmi-dot-cloud"></span>Supabase: <b id="hmi-cloud">-</b></span>
             <button type="button" class="btn btn-ghost hmi-sim-toggle admin-only" id="hmi-sim-toggle" aria-pressed="false" aria-controls="hmi-sim">Mode Simulasi</button>
           </div>
         </div>
@@ -1764,7 +1763,7 @@ body.role-limited .hmi-hit{display:none}
      Dashboard selalu disajikan oleh Mini PC: langsung dari server Python (:5050) atau lewat
      nginx (port 80 / domain Cloudflare Tunnel, proxy /api, /video_feed, /capture, /status ke :5050).
      Semua data lewat API lokal (same-origin) -> PostgreSQL Mini PC; tetap jalan tanpa internet
-     bila dibuka dari jaringan lokal. Supabase hanya dipakai register.html & sinkronisasi Python.
+     bila dibuka dari jaringan lokal (register.html juga memakai API lokal: /api/public/*).
      ========================================================= */
   async function localApi(path, body) {
     var u = currentUser();
@@ -2692,7 +2691,7 @@ body.role-limited .hmi-hit{display:none}
   function paintHmi() {
     var sim = hmiSim.on;   // mode simulasi: data tiruan dari hmiSim.state, bukan dari Mini PC
     var s = (sim ? hmiSim.state : hmi.state) || {}, has = sim || !!hmi.state, on = sim || hmi.online;
-    var esp = s.esp32 || {}, sen = s.sensors || {}, gate = s.gate || {}, cloud = s.cloud || {};
+    var esp = s.esp32 || {}, sen = s.sensors || {}, gate = s.gate || {};
 
     hmiDot('hmi-dot-link', sim ? 'warn' : on ? 'ok' : 'bad');
     hmiText('hmi-link', sim ? 'Simulasi' : on ? 'Online' : 'Offline');
@@ -2716,8 +2715,6 @@ body.role-limited .hmi-hit{display:none}
     hmiText('hmi-mode', (has && { AUTO: 'Auto', MANUAL: 'Manual', OFF: 'Off', ERROR: 'Error' }[gm]) || '-');
     hmiDot('hmi-dot-db', !has ? '' : s.local_db ? 'ok' : 'bad');
     hmiText('hmi-db', !has ? '-' : s.local_db ? 'Online' : 'Offline');
-    hmiDot('hmi-dot-cloud', !has || !cloud.enabled ? '' : cloud.online ? 'ok' : 'warn');
-    hmiText('hmi-cloud', !has ? '-' : !cloud.enabled ? 'Tidak dipakai' : cloud.online ? 'Tersinkron' : 'Offline');
 
     // Kamera: hidup selama program gerbang berjalan
     hmiTag('hmi-cam-sub', !has ? '-' : on ? 'Aktif' : 'Offline', !has ? '' : on ? 'ok' : 'bad');
@@ -3047,7 +3044,7 @@ body.role-limited .hmi-hit{display:none}
 
   /* =========================================================
      HMI - MODE SIMULASI
-     Data tiruan di browser saja: tidak membaca/mengirim apa pun ke Mini PC maupun Supabase
+     Data tiruan di browser saja: tidak membaca/mengirim apa pun ke Mini PC
      (polling berhenti selama simulasi). Alur, tahap & teks LCD meniru main.py
      (process_dual_verification, wait_and_close_gate) agar tampilan & animasi bisa dicek tanpa perangkat.
      ========================================================= */
@@ -3066,7 +3063,7 @@ body.role-limited .hmi-hit{display:none}
       lcd: { cols: 20, rows: 4, lines: SIM_LCD_STANDBY.slice() },
       last_result: {}, rfid: { detected: false, count: 0, uid: null },
       buzzer: { on: false, latched: false },
-      local_db: true, cloud: { enabled: false, online: false }
+      local_db: true
     };
   }
   function simPaint() { if (hmiSim.on && state.route === 'hmi') paintHmi(); }
@@ -4197,7 +4194,7 @@ body.role-limited .hmi-hit{display:none}
     btn.textContent = 'Menyimpan ke Database...';
 
     try {
-      // Disimpan di database lokal Mini PC, dikirim ke Supabase oleh sinkronisasi background
+      // Disimpan di database PostgreSQL lokal Mini PC
       await localApi('/api/vehicles', Object.assign({ id: editId || null }, payload));
 
       if (shouldOpenGate) {
