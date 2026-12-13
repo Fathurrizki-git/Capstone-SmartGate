@@ -768,7 +768,8 @@ button,input,select{font-family:inherit}
 
       // Tampilkan Layar Sukses
       $('#suc-plate').textContent = savedRow.plate || fullPlate;
-      $('#suc-guide-plate').textContent = savedRow.plate || fullPlate;
+      // (plat di dalam panduan ditulis ulang lewat innerHTML #suc-autobind-guide di bawah; elemen
+      //  #suc-guide-plate bawaan HTML sudah hilang setelah pendaftaran pertama -> jangan diakses langsung)
       $('#suc-name').textContent = savedRow.owner || ownerName;
       $('#suc-cat').textContent = savedRow.category || category;
       $('#suc-nim').textContent = savedRow.nim_nip || nimNip;
