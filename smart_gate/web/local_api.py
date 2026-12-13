@@ -4,8 +4,10 @@ API Dashboard Lokal (http://<IP-Mini-PC>:5050/api/...)
 Dipakai index.html saat dashboard dibuka dari server Mini PC, sehingga login, log,
 kendaraan, dan buka gerbang tetap berfungsi tanpa internet (data dari PostgreSQL lokal).
 
-Endpoint (semua kecuali /api/login wajib header  Authorization: Bearer <token>):
-  POST /api/login            {email, password}            -> {token, user}
+Endpoint (semua kecuali /api/login & /api/public/* wajib header  Authorization: Bearer <token>):
+  POST /api/login            {email, password}            -> {token, user}  (gagal berulang per IP -> 429)
+  POST /api/public/register  {plate, owner, category, nim_nip} -> portal /register, tanpa login (lihat public_api.py)
+  POST /api/public/lookup    {q}                          -> cek status kendaraan portal /register
   POST /api/logout
   GET  /api/me                                            -> {user}
   GET  /api/logs?limit=150                                -> {logs}
@@ -32,6 +34,7 @@ from urllib.parse import urlparse, parse_qs
 from smart_gate.database.local_db import LocalDBError
 from smart_gate.system_status import HMI_COMMANDS
 from smart_gate import system_log
+from smart_gate.web import public_api
 
 WIB = timezone(timedelta(hours=7))
 
@@ -65,22 +68,30 @@ def _json_default(obj):
     return str(obj)
 
 
-def send_json(handler, status: int, obj):
+def send_json(handler, status: int, obj, headers=None):
     data = json.dumps(obj, default=_json_default).encode("utf-8")
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(data)))
     handler.send_header("Cache-Control", "no-store")
+    for k, v in (headers or {}).items():
+        handler.send_header(k, v)
     handler.end_headers()
     handler.wfile.write(data)
 
 
-def _read_json(handler) -> dict:
-    length = int(handler.headers.get("Content-Length") or 0)
-    if length > MAX_BODY:
+def _read_json(handler, max_body=MAX_BODY) -> dict:
+    try:
+        length = int(handler.headers.get("Content-Length") or 0)
+    except ValueError:
+        raise ValueError("Format data tidak valid.")
+    if length < 0 or length > max_body:
         raise ValueError("Data yang dikirim terlalu besar.")
     raw = handler.rfile.read(length) if length else b""
-    body = json.loads(raw or b"{}")
+    try:
+        body = json.loads(raw or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        raise ValueError("Format data tidak valid.")
     if not isinstance(body, dict):
         raise ValueError("Format data tidak valid.")
     return body
@@ -107,6 +118,40 @@ def _log_out(row):
     return {**{k: row[k] for k in LOG_KEYS}, "synced": row["synced"]}
 
 
+def _too_many(handler, wait: int):
+    return send_json(handler, 429, {"error": public_api.wait_text(wait)}, headers={"Retry-After": str(wait)})
+
+
+def _handle_public(handler, method: str, path: str, db):
+    """Portal /register tanpa login (dipanggil di dalam try handle(), jadi error ValueError/DB ditangani sama)."""
+    ip = public_api.client_ip(handler)
+    if method == "POST" and path == "/api/public/register":
+        wait = public_api.register_ip.retry_after(ip) or public_api.register_all.retry_after("*")
+        if wait:
+            return _too_many(handler, wait)
+        values = public_api.validate_registration(_read_json(handler, public_api.MAX_PUBLIC_BODY))
+        public_api.register_ip.add(ip)        # hanya pendaftaran yang lolos validasi yang dihitung
+        public_api.register_all.add("*")
+        row = db.register_public(values)
+        if not row:
+            return send_json(handler, 409, {"error": f"Plat {values['plate']} sudah terdaftar. Cek statusnya di tab "
+                                                     "Cek Status, atau hubungi petugas/admin untuk mengubah data."})
+        print(f"  [REGISTER] Pendaftaran mandiri baru: {row['plate']} ({row['category']}).")
+        return send_json(handler, 201, {"vehicle": public_api.vehicle_registered(row)})
+    if method == "POST" and path == "/api/public/lookup":
+        wait = public_api.lookup_ip.hit(ip)
+        if wait:
+            return _too_many(handler, wait)
+        body = _read_json(handler, public_api.MAX_PUBLIC_BODY)
+        row = db.lookup_public(str(body.get("q") or ""))
+        if not row:
+            return send_json(handler, 404, {"error": "Data tidak ditemukan."})
+        user = db.session_user(_token(handler)) if _token(handler) else None
+        is_admin = bool(user) and str(user.get("role") or "").upper() == "ADMIN"
+        return send_json(handler, 200, {"vehicle": (public_api.vehicle_admin if is_admin else public_api.vehicle_public)(row)})
+    return send_json(handler, 404, {"error": "Endpoint tidak ditemukan."})
+
+
 def handle(handler, method: str, path: str, db):
     if db is None:
         return send_json(handler, 503, {"error": "API lokal tidak aktif."})
@@ -114,15 +159,25 @@ def handle(handler, method: str, path: str, db):
 
     try:
         if method == "POST" and path == "/api/login":
+            ip = public_api.client_ip(handler)
+            wait = public_api.login_fail_ip.retry_after(ip)
+            if wait:
+                return _too_many(handler, wait)
             body = _read_json(handler)
-            result = db.login(body.get("email", ""), body.get("password", ""))
+            result = db.login(str(body.get("email") or ""), str(body.get("password") or ""))
             if result:
                 return send_json(handler, 200, result)
+            public_api.login_fail_ip.add(ip)
+            if public_api.login_fail_ip.retry_after(ip):
+                print(f"  [WARN] Login dashboard gagal berulang dari IP {ip}: diblokir sementara.")
             if db.local.count_users() == 0:
                 msg = "Belum ada akun di database lokal. Sambungkan internet sekali agar akun tersinkron dari Supabase."
             else:
                 msg = "Email atau password salah."
             return send_json(handler, 401, {"error": msg})
+
+        if path.startswith("/api/public/"):
+            return _handle_public(handler, method, path, db)
 
         token = _token(handler)
         user = db.session_user(token)

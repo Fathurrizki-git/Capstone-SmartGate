@@ -104,7 +104,7 @@ flowchart LR
     APP <-->|"USB Serial 115200"| ESP
     PG --- SYNC
     SYNC -->|"log, perubahan kendaraan, security_alerts"| SB
-    SB -->|"pendaftaran /register, akun users"| SYNC
+    SB -->|"akun users"| SYNC
     CIV -.->|"simpan pendaftaran (REST, anon key)"| SB
 ```
 
@@ -114,7 +114,7 @@ flowchart LR
 | **PostgreSQL lokal** | Sumber data utama: kendaraan, log, akun (password teks biasa), sesi login, security_alerts. Semua keputusan gerbang & dashboard membaca dari sini |
 | **nginx** | Menyajikan `web_dashboard/` di port 80 dan meneruskan `/api/`, `/video_feed`, `/capture`, `/snapshot`, `/status` ke `127.0.0.1:5050` |
 | **cloudflared** | Cloudflare Tunnel: domain HTTPS → nginx, tanpa membuka port router |
-| **Supabase** | Salinan cloud (backup log, kendaraan, security_alerts) + tempat portal `/register` menyimpan pendaftaran + sumber akun petugas. Tidak dipakai dashboard petugas. Jika offline / tidak dikonfigurasi, gerbang & dashboard tetap berjalan |
+| **Supabase** | Salinan cloud (backup log, kendaraan, security_alerts) + sumber akun petugas. Tidak dipakai dashboard petugas. Jika offline / tidak dikonfigurasi, gerbang & dashboard tetap berjalan |
 
 ### Pembagian Tugas & Mekanisme *Fail-Safe*
 1. **Mini PC (`main.py`)** memegang **100% logika keputusan**: pemotretan plat, inferensi ALPR, pencocokan database, aktivasi *Auto-Bind*, penentuan akses diterima/ditolak, hingga perhitungan *safety timer* penutupan palang.
@@ -137,7 +137,7 @@ flowchart LR
 | **HMI & Perintah Gerbang (Buzzer, Capture)** | `GET /api/system/status`, `POST /api/system/command` | ✅ **Tetap Berjalan** via WiFi/LAN lokal |
 | **Akses Dashboard dari Internet** | `https://<domain>` → Cloudflare Tunnel → nginx → `:5050` | ❌ Tidak tersedia saat internet Mini PC putus (gunakan alamat LAN) |
 | **Buka Palang Manual (Push Button / Dashboard)** | GPIO27 ESP32 / `POST /api/gate/open` | ✅ **Langsung Terbuka Seketika** |
-| **Registrasi Mandiri Civitas (`/register`)** | Halaman dari Mini PC, data disimpan ke Supabase REST | ⚠️ Butuh internet di perangkat pendaftar; ditarik ke Mini PC oleh `SyncWorker` saat online (atau seketika saat plat belum ditemukan) |
+| **Registrasi Mandiri Civitas (`/register`)** | Halaman & API publik Mini PC (`/api/public/*`), data langsung ke PostgreSQL lokal | ✅ Dari LAN tetap berfungsi tanpa internet; dari luar butuh internet di Mini PC (Cloudflare Tunnel). Pendaftaran langsung terbaca gerbang |
 
 ---
 
@@ -391,9 +391,9 @@ Aplikasi Single-Page Application (SPA) mandiri tanpa *build step* dengan navigas
   - **Daftar Peringatan Keamanan & Aksi Cepat:** Menampilkan kartu peringatan (`RFID MISMATCH`, `UNREGISTERED`, `RFID TIMEOUT`, `OCR FAILED`, `MANUAL OPEN`) dengan filter *All / Unread*, tombol **⚡ Daftarkan & Buka Palang** (*On-The-Spot Quick Register* dalam satu langkah), serta tombol **Buka Palang Manual** dengan dialog konfirmasi keamanan beridentitas operator.
 
 ### 2. Portal Registrasi Mandiri Civitas (`web_dashboard/register.html`)
-Dapat diakses publik melalui rute `/register` atau `/daftar` (di server lokal `:5050` maupun lewat domain Cloudflare Tunnel). Halamannya disajikan Mini PC, tetapi data pendaftaran disimpan **langsung ke Supabase** (REST + anon key di `supabase_config.js`), lalu ditarik ke PostgreSQL lokal oleh `SyncWorker`. Login admin di portal ini mencoba `/api/login` Mini PC lebih dulu, lalu tabel `users` Supabase sebagai cadangan:
+Dapat diakses publik melalui rute `/register` atau `/daftar` (di server lokal `:5050` maupun lewat domain Cloudflare Tunnel). Halaman dan datanya sama-sama dilayani Mini PC: pendaftaran disimpan **langsung ke PostgreSQL lokal** lewat API publik [`smart_gate/web/public_api.py`](smart_gate/web/public_api.py) (tanpa login), lalu ikut disalin ke Supabase oleh `SyncWorker` selama sinkronisasi masih aktif. Karena terbuka ke internet, server memvalidasi semua input (format plat Indonesia, nama, NIM/NIP, kategori; body maks 4 KB), **menolak plat yang sudah terdaftar** (data hanya bisa diubah Admin), hanya mengembalikan **satu** hasil pencarian yang cocok persis dengan nama & NIM/NIP disamarkan untuk tamu, dan membatasi percobaan per IP pengunjung (IP asli dibaca dari header `CF-Connecting-IP`/`X-Forwarded-For` hanya bila koneksi datang dari nginx/cloudflared di Mini PC): daftar 5×/10 menit (+ total 60/jam), cek status 30×/5 menit, login gagal 10×/15 menit (juga berlaku untuk login dashboard). Login admin portal memakai `/api/login` yang sama dengan dashboard:
 - **Tab 📝 Daftar Baru:** Menampilkan ilustrasi *live preview* plat nomor Indonesia, 3 kotak input plat pintar (*auto-advance* saat mengetik angka/huruf & mendukung *paste* plat utuh), pilihan 4 kategori civitas, input Nama & NIM/NIP, serta mode default **Auto-Bind Kartu RFID** (atau input UID manual jika memiliki USB reader). Menghasilkan kartu bukti registrasi beserta panduan 4 langkah aktivasi di gerbang keluar.
-- **Tab 🔄 Cek / Ganti Plat:** Memungkinkan civitas (mode *Guest*) mengecek status keterikatan kartu RFID menggunakan NIM/NIP atau Plat Nomor. Fitur perubahan nomor plat kendaraan (dengan mempertahankan UID kartu RFID yang sama) dikunci khusus dan hanya terbuka setelah **Login Admin** (`role = ADMIN`).
+- **Tab 🔄 Cek / Ganti Plat:** Memungkinkan civitas (mode *Guest*) mengecek status keterikatan kartu RFID menggunakan NIM/NIP atau Plat Nomor (nama & NIM/NIP disamarkan). Fitur perubahan nomor plat kendaraan (dengan mempertahankan UID kartu RFID yang sama) dikunci khusus dan hanya terbuka setelah **Login Admin** (`role = ADMIN`); penyimpanannya lewat `POST /api/vehicles` dengan token Admin (dicek server).
 
 ### 3. Spesifikasi Endpoint Server Lokal (`http://<IP-Mini-PC>:5050` atau `https://<domain>` via nginx)
 
@@ -411,11 +411,13 @@ Disediakan oleh [`smart_gate/web/stream_server.py`](smart_gate/web/stream_server
 | `GET` | `/`, `/dashboard`, `/trendline`, ... | Melayani aset statis dan rute SPA `web_dashboard/index.html` |
 
 #### Endpoint REST API Dashboard Lokal (`/api/*`)
-> Semua endpoint di bawah ini (kecuali `/api/login`) mewajibkan header `Authorization: Bearer <token>`. `POST /api/vehicles`, `/api/vehicles/delete`, `/api/gate/open`, `/api/system/command`, `/api/camera/focus`, dan `/api/camera/refresh` khusus role `ADMIN` (role lain mendapat `403`). Tanpa CORS (same-origin).
+> Semua endpoint di bawah ini (kecuali `/api/login` dan `/api/public/*`) mewajibkan header `Authorization: Bearer <token>`. `POST /api/vehicles`, `/api/vehicles/delete`, `/api/gate/open`, `/api/system/command`, `/api/camera/focus`, dan `/api/camera/refresh` khusus role `ADMIN` (role lain mendapat `403`). Tanpa CORS (same-origin).
 
 | Metode | Endpoint | Payload / Query | Respons & Fungsi |
 |---|---|---|---|
 | `POST` | `/api/login` | `{email, password}` | Memverifikasi password terhadap tabel `users` lokal (password teks biasa) & mengembalikan `{token, user}` (berlaku 12 jam) |
+| `POST` | `/api/public/register` | `{plate, owner, category, nim_nip}` | **Publik (portal `/register`)**: daftar kendaraan baru (`rfid_uid` kosong → Auto-Bind di gerbang). `201`, `409` jika plat sudah terdaftar, `400` input tidak valid, `429` terlalu banyak percobaan |
+| `POST` | `/api/public/lookup` | `{q}` (plat / NIM-NIP) | **Publik**: satu kendaraan yang cocok persis; tanpa token Admin nama & NIM/NIP disamarkan dan tanpa id/UID kartu. `404` jika tidak ada, `429` terlalu banyak percobaan |
 | `POST` | `/api/logout` | — | Menghapus token sesi aktif dari tabel `sessions` |
 | `GET` | `/api/me` | — | Mengembalikan profil `{user: {name, email, role}}` pemilik sesi |
 | `GET` | `/api/logs` | `?limit=150` (maks `1000`) | Daftar log kendaraan terbaru dari PostgreSQL lokal beserta flag `synced` |
@@ -472,7 +474,7 @@ main/
 ├── web_dashboard/                    # ANTARMUKA WEB PETUGAS & PORTAL CIVITAS
 │   ├── index.html                    #   SPA Dashboard Petugas (Dashboard, Trendline, Logs, Vehicles, Security)
 │   ├── register.html                 #   Portal Registrasi Mandiri & Cek/Ganti Plat Civitas (/register, /daftar)
-│   ├── supabase_config.js            #   Konfigurasi URL & Anon Key Supabase (dipakai register.html)
+│   ├── supabase_config.js            #   Konfigurasi URL & Anon Key Supabase (sudah tidak dipakai halaman mana pun)
 │   ├── img/                          #   Aset visual, ikon, dan logo Untirta
 │   └── archive figma/                #   Arsip referensi desain awal (tidak dipakai saat runtime)
 │
@@ -614,7 +616,7 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
    python -m smart_gate.vision.camera
    ```
 2. Salin nama kamera yang direkomendasikan ke `CAMERA_NAME` di [`config.py`](config.py).
-3. Atur kredensial Supabase: `SUPABASE_URL` dan `SUPABASE_KEY` pada [`config.py`](config.py) (dipakai `SyncWorker`), **dan** pada [`web_dashboard/supabase_config.js`](web_dashboard/supabase_config.js) (dipakai portal `register.html` saja; dashboard petugas tidak memakainya):
+3. Atur kredensial Supabase: `SUPABASE_URL` dan `SUPABASE_KEY` pada [`config.py`](config.py) (dipakai `SyncWorker`), (`web_dashboard/supabase_config.js` sudah tidak dipakai dashboard maupun portal `/register`):
    ```javascript
    // web_dashboard/supabase_config.js
    window.SUPABASE_CONFIG = {
@@ -628,7 +630,7 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
 2. Pilih skrip sesuai kondisi proyek:
    - **Proyek Supabase baru:** Salin seluruh isi [`supabase/schema.sql`](supabase/schema.sql) dan klik **Run** (membuat tabel `users`, `registered_vehicles`, `vehicle_logs`, `security_alerts`, kebijakan RLS, publikasi Realtime, serta akun awal).
    - **Proyek Supabase lama yang sudah berisi data:** Jalankan [`supabase/migration_sync.sql`](supabase/migration_sync.sql) sekali untuk menambahkan kolom sinkronisasi. Data kendaraan, log, dan akun tidak terhapus, tetapi **bagian 9** menghapus tabel lama `gate_commands` & `system_status` (peninggalan dashboard Netlify yang sudah tidak dipakai).
-3. Supabase bersifat opsional: jika `SUPABASE_URL` dibiarkan placeholder, sistem berjalan 100% lokal tanpa salinan cloud (portal `/register` tidak dapat menyimpan data).
+3. Supabase bersifat opsional: jika `SUPABASE_URL` dibiarkan placeholder, sistem berjalan 100% lokal tanpa salinan cloud (portal `/register` tetap berfungsi karena menyimpan ke database lokal).
 
 ### Tahap 5: Inisialisasi Database Lokal PostgreSQL (Mini PC)
 1. Instal **PostgreSQL (versi 16+)** di Mini PC:

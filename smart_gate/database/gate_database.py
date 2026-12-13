@@ -246,6 +246,21 @@ class GateDatabase:
         self.sync.request_sync()
         return row
 
+    def register_public(self, values: dict):
+        """Portal /register (sudah divalidasi public_api). None jika plat sudah terdaftar."""
+        row = self.local.register_vehicle(values)
+        if row:
+            self.sync.request_sync()
+        return row
+
+    def lookup_public(self, q: str):
+        """Cari satu kendaraan untuk portal /register: plat (dinormalisasi) lalu NIM/NIP persis."""
+        q = (q or "").strip()
+        if len(q) < 3 or len(q) > 30:
+            return None
+        row = self.local.find_vehicle_by_plate(q) if len(normalize_plate(q)) >= 3 else None
+        return row or self.local.find_vehicle_by_nim(q)
+
     def delete_vehicle(self, vehicle_id) -> bool:
         ok = self.local.mark_vehicle_deleted(vehicle_id)
         self.sync.request_sync()

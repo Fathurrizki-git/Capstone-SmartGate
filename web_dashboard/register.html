@@ -8,7 +8,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="supabase_config.js"></script>
 <style>
 :root{
   --gray-300:#cbd5e0;
@@ -693,21 +692,25 @@ button,input,select{font-family:inherit}
   $('#tab-btn-reg').addEventListener('click', function () { switchTab('reg'); });
   $('#tab-btn-check').addEventListener('click', function () { switchTab('check'); });
 
-  // 5. Supabase REST Helper
-  function getSupabaseConfig() {
-    var cfg = window.SUPABASE_CONFIG || {};
-    if (!cfg.url || !cfg.anonKey || cfg.url.includes('YOUR_PROJECT_ID')) {
-      throw new Error('Konfigurasi Supabase belum diatur pada supabase_config.js');
+  // 5. API lokal Mini PC (same-origin: /api/public/* tanpa login, /api/login & /api/vehicles untuk Admin)
+  async function callApi(path, body, token) {
+    if (window.location.protocol === 'file:') {
+      throw new Error('Buka halaman ini dari server gerbang (http://<IP-Mini-PC>/register), bukan dari file.');
     }
-    return {
-      base: cfg.url.replace(/\/+$/, ''),
-      headers: {
-        'apikey': cfg.anonKey,
-        'Authorization': 'Bearer ' + cfg.anonKey,
-        'Content-Type': 'application/json',
-        'Prefer': 'return=representation'
-      }
-    };
+    var headers = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    var res;
+    try {
+      res = await fetch(path, { method: 'POST', headers: headers, body: JSON.stringify(body || {}) });
+    } catch (e) {
+      throw new Error('Tidak dapat terhubung ke server gerbang. Periksa koneksi internet Anda lalu coba lagi.');
+    }
+    var data = {};
+    try { data = await res.json(); } catch (e) { }
+    if (res.status === 429 || res.status >= 500) {
+      throw new Error(data.error || ('Server gerbang sedang tidak dapat melayani (HTTP ' + res.status + '). Coba lagi nanti.'));
+    }
+    return { status: res.status, ok: res.ok, data: data };
   }
 
   function showRegError(msg) {
@@ -732,7 +735,6 @@ button,input,select{font-family:inherit}
     }
 
     var fullPlate = [a, b, c].filter(Boolean).join(' ');
-    var normTarget = normalizePlate(fullPlate);
     var catEl = document.querySelector('input[name="category"]:checked');
     var category = catEl ? catEl.value : 'STUDENT';
     var ownerName = ($('#reg-name').value || '').trim();
@@ -755,62 +757,14 @@ button,input,select{font-family:inherit}
     btn.innerHTML = '<span>⏳ Menyimpan ke Sistem...</span>';
 
     try {
-      var sb = getSupabaseConfig();
-
-      // Cek apakah plat nomor sudah ada di registered_vehicles
-      var checkRes = await fetch(sb.base + '/rest/v1/registered_vehicles?select=*', {
-        headers: sb.headers
+      // Server memvalidasi ulang & menolak plat yang sudah terdaftar (409)
+      var reg = await callApi('/api/public/register', {
+        plate: fullPlate, owner: ownerName, category: category, nim_nip: nimNip
       });
-      var allVehicles = checkRes.ok ? (await checkRes.json()) : [];
-
-      var existingByPlate = null;
-      allVehicles.forEach(function (v) {
-        if (normalizePlate(v.plate) === normTarget) existingByPlate = v;
-      });
-
-      var savedRow = null;
-
-      if (existingByPlate) {
-        // Plat sudah ada: perbarui data pemilik (rfid_uid tidak diubah)
-        var payloadUpdate = {
-          plate: fullPlate,
-          owner: ownerName,
-          category: category,
-          nim_nip: nimNip
-        };
-
-        var patchRes = await fetch(sb.base + '/rest/v1/registered_vehicles?id=eq.' + existingByPlate.id, {
-          method: 'PATCH',
-          headers: sb.headers,
-          body: JSON.stringify(payloadUpdate)
-        });
-        if (!patchRes.ok) {
-          var errTxt = await patchRes.text();
-          throw new Error('Gagal memperbarui data kendaraan: ' + errTxt);
-        }
-        var patchedRows = await patchRes.json();
-        savedRow = (patchedRows && patchedRows[0]) || Object.assign({}, existingByPlate, payloadUpdate);
-      } else {
-        // Insert baru ke registered_vehicles
-        var payloadInsert = {
-          plate: fullPlate,
-          owner: ownerName,
-          category: category,
-          nim_nip: nimNip,
-          rfid_uid: null    // kartu diikat otomatis (Auto-Bind) saat tap pertama di gerbang
-        };
-        var postRes = await fetch(sb.base + '/rest/v1/registered_vehicles', {
-          method: 'POST',
-          headers: sb.headers,
-          body: JSON.stringify(payloadInsert)
-        });
-        if (!postRes.ok) {
-          var postErr = await postRes.text();
-          throw new Error('Gagal menyimpan pendaftaran: ' + postErr);
-        }
-        var insertedRows = await postRes.json();
-        savedRow = (insertedRows && insertedRows[0]) || payloadInsert;
+      if (!reg.ok) {
+        throw new Error(reg.data.error || ('Gagal menyimpan pendaftaran (HTTP ' + reg.status + ').'));
       }
+      var savedRow = reg.data.vehicle || { plate: fullPlate, owner: ownerName, category: category, nim_nip: nimNip };
 
       // Tampilkan Layar Sukses
       $('#suc-plate').textContent = savedRow.plate || fullPlate;
@@ -819,7 +773,7 @@ button,input,select{font-family:inherit}
       $('#suc-cat').textContent = savedRow.category || category;
       $('#suc-nim').textContent = savedRow.nim_nip || nimNip;
 
-      var hasRfid = Boolean(savedRow.rfid_uid && String(savedRow.rfid_uid).trim());
+      var hasRfid = Boolean(savedRow.rfid_active);
       if (hasRfid) {
         $('#suc-rfid-badge').innerHTML = '<span class="status-pill active">🟢 AKTIF</span>';
         $('#suc-autobind-guide').innerHTML =
@@ -903,37 +857,22 @@ button,input,select{font-family:inherit}
 
   async function verifyAdminAccount(email, pass) {
     var cleanEmail = (email || '').trim().toLowerCase();
-    // 1. Coba autentikasi lewat server lokal (/api/login) jika berjalan di localhost / LAN
-    if (window.location.protocol !== 'file:') {
-      try {
-        var localRes = await fetch('/api/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: cleanEmail, password: pass })
-        });
-        if (localRes.status === 200) {
-          var data = await localRes.json();
-          if (data && data.user) {
-            return { email: data.user.email, name: data.user.name, role: data.user.role || 'ADMIN', token: data.token };
-          }
-        } else if (localRes.status === 401) {
-          return null;
-        }
-      } catch (e) { /* lanjut fallback Supabase */ }
-    }
+    var r = await callApi('/api/login', { email: cleanEmail, password: pass });
+    if (r.status === 401) return null;
+    if (!r.ok || !r.data.user) throw new Error(r.data.error || ('HTTP ' + r.status));
+    return { email: r.data.user.email, name: r.data.user.name, role: r.data.user.role, token: r.data.token };
+  }
 
-    // 2. Fallback: autentikasi langsung ke tabel users di Supabase
-    var sb = getSupabaseConfig();
-    var res = await fetch(sb.base + '/rest/v1/users?email=ilike.' + encodeURIComponent(cleanEmail) + '&password=eq.' + encodeURIComponent(pass) + '&select=*', {
-      headers: sb.headers
-    });
-    if (res.ok) {
-      var rows = await res.json();
-      if (rows && rows.length > 0) {
-        return { email: rows[0].email, name: rows[0].name, role: rows[0].role || 'ADMIN' };
-      }
-    }
-    return null;
+  function adminToken() {
+    var adm = getActiveAdmin();
+    return (adm && adm.token) || '';
+  }
+
+  function dropAdminSession() {
+    adminSession = null;
+    try { localStorage.removeItem(AUTH_KEY); } catch (e) { }
+    try { sessionStorage.removeItem(AUTH_KEY); } catch (e) { }
+    syncAccessUI();
   }
 
   function openAdminLoginForm() {
@@ -1013,20 +952,12 @@ button,input,select{font-family:inherit}
     btn.textContent = '...';
 
     try {
-      var sb = getSupabaseConfig();
-      var r = await fetch(sb.base + '/rest/v1/registered_vehicles?select=*&order=id.desc', {
-        headers: sb.headers
-      });
-      var rows = r.ok ? (await r.json()) : [];
-      var qNorm = normalizePlate(q);
-      var qLower = q.toLowerCase();
-
-      var found = rows.find(function (v) {
-        return normalizePlate(v.plate) === qNorm ||
-               String(v.nim_nip || '').trim().toLowerCase() === qLower ||
-               String(v.rfid_uid || '').trim().toLowerCase() === qLower ||
-               String(v.owner || '').trim().toLowerCase().indexOf(qLower) !== -1;
-      });
+      // Hanya SATU kendaraan yang cocok persis (plat / NIM/NIP). Tanpa token Admin: nama & NIM disamarkan.
+      var r = await callApi('/api/public/lookup', { q: q }, adminToken());
+      if (!r.ok && r.status !== 404) {
+        throw new Error(r.data.error || ('HTTP ' + r.status));
+      }
+      var found = r.ok ? r.data.vehicle : null;
 
       if (!found) {
         resWrap.hidden = true;
@@ -1052,7 +983,7 @@ button,input,select{font-family:inherit}
     $('#chk-nim').textContent = (v.category || 'STUDENT') + ' | ' + (v.nim_nip || '-');
     $('#chk-plate').textContent = v.plate || '-';
     $('#upd-plate').value = v.plate || '';
-    var hasRfid = Boolean(v.rfid_uid && String(v.rfid_uid).trim());
+    var hasRfid = v.rfid_active !== undefined ? Boolean(v.rfid_active) : Boolean(v.rfid_uid && String(v.rfid_uid).trim());
     if (hasRfid) {
       $('#chk-rfid-status').innerHTML = '<span class="status-pill active">🟢 AKTIF</span>';
     } else {
@@ -1087,18 +1018,27 @@ button,input,select{font-family:inherit}
     btn.textContent = 'Menyimpan...';
 
     try {
-      var sb = getSupabaseConfig();
-      var res = await fetch(sb.base + '/rest/v1/registered_vehicles?id=eq.' + currentFoundVehicle.id, {
-        method: 'PATCH',
-        headers: sb.headers,
-        body: JSON.stringify({ plate: formattedNew })
-      });
-      if (!res.ok) {
-        var t = await res.text();
-        throw new Error(t);
+      var v = currentFoundVehicle;
+      if (!v.admin || !v.id) {
+        throw new Error('Cari ulang kendaraan setelah masuk sebagai Admin, lalu simpan lagi.');
       }
-      var updated = await res.json();
-      currentFoundVehicle = (updated && updated[0]) || Object.assign({}, currentFoundVehicle, { plate: formattedNew });
+      // Endpoint dashboard Admin (dicek server: token wajib role ADMIN). Data lain dikirim apa adanya
+      // agar pemilik/kategori/NIM/UID kartu tidak ikut berubah.
+      var res = await callApi('/api/vehicles', {
+        id: v.id, plate: formattedNew, owner: v.owner, category: v.category,
+        nim_nip: v.nim_nip, rfid_uid: v.rfid_uid
+      }, adminToken());
+      if (res.status === 401 || res.status === 403) {
+        dropAdminSession();
+        throw new Error('Sesi Admin berakhir atau tidak berhak. Silakan masuk lagi sebagai Admin.');
+      }
+      if (!res.ok) {
+        throw new Error(res.data.error || ('HTTP ' + res.status));
+      }
+      var saved = res.data.vehicle || {};
+      currentFoundVehicle = Object.assign({}, v, {
+        plate: saved.plate || formattedNew, rfid_uid: saved.rfid_uid || '', rfid_active: Boolean(saved.rfid_uid)
+      });
       renderFoundVehicle(currentFoundVehicle);
 
       var updMsgOk = $('#upd-msg');
@@ -1108,7 +1048,7 @@ button,input,select{font-family:inherit}
     } catch (err) {
       var updMsgErr = $('#upd-msg');
       updMsgErr.className = 'msg-box error';
-      updMsgErr.textContent = 'Gagal memperbarui plat (pastikan plat belum terdaftar pada akun lain).';
+      updMsgErr.textContent = 'Gagal memperbarui plat: ' + (err.message || 'pastikan plat belum terdaftar pada kendaraan lain.');
       updMsgErr.hidden = false;
     } finally {
       btn.disabled = false;

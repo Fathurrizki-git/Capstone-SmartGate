@@ -285,6 +285,27 @@ class LocalDB:
                VALUES (%(plate)s, %(owner)s, %(category)s, %(nim_nip)s, %(rfid_uid)s, TRUE) RETURNING *""",
             values, one=True)
 
+    def register_vehicle(self, values: dict):
+        """Pendaftaran portal publik /register: hanya plat BARU (atau yang sudah dihapus lokal).
+        Atomik (ON CONFLICT), jadi dua pendaftaran plat sama bersamaan tidak saling menimpa.
+        Mengembalikan baris baru, atau None jika plat sudah terdaftar."""
+        return self._query(
+            """INSERT INTO registered_vehicles (plate, owner, category, nim_nip, rfid_uid, dirty)
+               VALUES (%(plate)s, %(owner)s, %(category)s, %(nim_nip)s, NULL, TRUE)
+               ON CONFLICT (plate_norm) DO UPDATE
+                   SET plate = EXCLUDED.plate, owner = EXCLUDED.owner, category = EXCLUDED.category,
+                       nim_nip = EXCLUDED.nim_nip, rfid_uid = NULL, updated_at = NOW(), dirty = TRUE, deleted = FALSE
+                   WHERE registered_vehicles.deleted
+               RETURNING *""",
+            values, one=True)
+
+    def find_vehicle_by_nim(self, nim_nip: str):
+        """Kendaraan terbaru milik NIM/NIP (tanpa beda huruf besar/kecil & spasi)."""
+        return self._query(
+            """SELECT * FROM registered_vehicles
+               WHERE LOWER(TRIM(nim_nip)) = LOWER(TRIM(%s)) AND NOT deleted ORDER BY id DESC LIMIT 1""",
+            (nim_nip,), one=True)
+
     def bind_rfid(self, vehicle_id, rfid_uid: str):
         return self._query(
             """UPDATE registered_vehicles SET rfid_uid = %s, updated_at = NOW(), dirty = TRUE
