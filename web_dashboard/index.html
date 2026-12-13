@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Gambar latar halaman login diunduh sejak awal (tidak menunggu CSS selesai diproses) -->
+<link rel="preload" as="image" href="img/image-1.webp" type="image/webp">
+<link rel="preload" as="image" href="img/Background.webp" type="image/webp">
 <meta name="description" content="Smart Parking Gate Dashboard FT Untirta - ALPR Monitoring">
 <title>Smart Parking Gate | FT Untirta</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -35,10 +38,9 @@ html,body{margin:0;min-height:100%}
 body{
   font-family:var(--font);color:var(--white);font-size:14px;line-height:1.4;
   background-color:var(--bg);
+  /* WebP ringan (27 KB, dulu PNG 1,4 MB + 2 lapisan PNG lain ~2,5 MB yang hampir tertutup lapisan ini) */
   background-image:
-    url("img/Background.png"),
-    url("img/background.png"),
-    url("img/wp9649930-1.png"),
+    url("img/Background.webp"),
     radial-gradient(ellipse at 85% 10%,rgba(0,117,255,.22),transparent 55%),
     radial-gradient(ellipse at 10% 90%,rgba(44,217,255,.10),transparent 50%),
     linear-gradient(159deg,#0f123b 0%,#090d2e 59%,#020515 100%);
@@ -162,7 +164,7 @@ h1,h2,h3,p{margin:0}
 .login-hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;
   background:
     linear-gradient(159deg,rgba(15,18,59,.55) 0%,rgba(9,13,46,.55) 59%,rgba(2,5,21,.7) 100%),
-    url("img/image-1.png") center/cover no-repeat,
+    url("img/image-1.webp") center/cover no-repeat,
     radial-gradient(circle at 30% 30%,#1b2a8a 0%,#0b1150 45%,#040722 100%)}
 .login-hero .orb{position:absolute;border-radius:50%;filter:blur(2px);opacity:.55;pointer-events:none}
 .login-hero .orb.o1{width:max(420px,25vw);height:max(420px,25vw);left:calc(-1 * max(100px,6vw));bottom:calc(-1 * max(100px,6vw));background:radial-gradient(circle,rgba(0,117,255,.55),transparent 70%)}
