@@ -27,9 +27,31 @@ except ImportError:
     CONNECTION_ERRORS = ()
 
 SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "local_schema.sql")
+# Migrasi password lama (kolom password_hash PBKDF2) -> satu kolom `password` teks biasa.
+# Selama masih ada akun tanpa password teks biasa: password_hash dipertahankan (boleh NULL) agar akun itu
+# tetap bisa login (lalu otomatis dikonversi). Begitu semua akun punya password: password_hash di-DROP,
+# password menjadi NOT NULL + tidak boleh kosong. Dijalankan saat start, setelah pull akun & konversi login.
+PASSWORD_MIGRATION_SQL = """
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'password_hash') THEN
+    IF EXISTS (SELECT 1 FROM users WHERE COALESCE(password, '') = '') THEN
+      ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+      ALTER TABLE users DROP CONSTRAINT IF EXISTS users_password_check;
+      ALTER TABLE users ADD CONSTRAINT users_password_check
+        CHECK (COALESCE(password, '') <> '' OR COALESCE(password_hash, '') <> '');
+      RETURN;
+    END IF;
+    ALTER TABLE users DROP COLUMN password_hash;
+  END IF;
+  ALTER TABLE users ALTER COLUMN password SET NOT NULL;
+  ALTER TABLE users DROP CONSTRAINT IF EXISTS users_password_check;
+  ALTER TABLE users ADD CONSTRAINT users_password_check CHECK (password <> '');
+END $$;
+"""
 VEHICLE_FIELDS = ("plate", "owner", "category", "nim_nip", "rfid_uid")
 LOG_FIELDS = ("plate", "name", "category", "nim_nip", "status", "method", "direction", "confidence", "region")
-PBKDF2_ITERATIONS = 200_000
 # Status log kejadian gagal sebelum verifikasi (bukan kendaraan keluar; tidak dihitung di Trendline)
 GATE_EVENT_STATUSES = ("RFID TIMEOUT",)
 
@@ -75,8 +97,9 @@ class LocalDBError(Exception):
 
 
 def normalize_role(role) -> str:
-    """Hanya dua role akun dashboard: ADMIN dan USER (nilai lain, mis. SATPAM lama, dianggap USER)."""
-    return "ADMIN" if str(role or "").strip().upper() == "ADMIN" else "USER"
+    """Hanya dua role akun dashboard: ADMIN dan GUEST (nilai lain, mis. USER/SATPAM lama, dianggap GUEST).
+    Supabase masih memakai USER (CHECK di sana) -> diterjemahkan GUEST saat ditarik."""
+    return "ADMIN" if str(role or "").strip().upper() == "ADMIN" else "GUEST"
 
 
 def normalize_plate(plate: str) -> str:
@@ -96,13 +119,18 @@ def clean_rfid(val) -> str:
     return s
 
 
-def hash_password(password: str) -> str:
-    salt = secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), PBKDF2_ITERATIONS).hex()
-    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${digest}"
+def password_matches(password: str, user: dict) -> bool:
+    """Cocokkan password yang diketik dengan baris users: kolom `password` (teks biasa) jika terisi,
+    selain itu `password_hash` format lama PBKDF2 (masa transisi)."""
+    password = password or ""
+    stored = user.get("password") or ""
+    if stored:
+        return hmac.compare_digest(password.encode(), stored.encode())
+    return verify_password(password, user.get("password_hash") or "")
 
 
 def verify_password(password: str, stored: str) -> bool:
+    """Hash lama pbkdf2_sha256$iterasi$salt$digest (sebelum password disimpan teks biasa)."""
     try:
         _, iterations, salt, digest = stored.split("$")
         check = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(iterations)).hex()
@@ -117,6 +145,7 @@ class LocalDB:
     def __init__(self, conninfo: str = None):
         self.pool = None
         self._schema_ready = False
+        self._password_hash_present = True   # diperiksa ulang oleh _finish_password_migration()
 
         if not HAS_PSYCOPG:
             print("[ERROR] Driver PostgreSQL belum terpasang (pip install -r requirements.txt).")
@@ -149,6 +178,7 @@ class LocalDB:
         try:
             with self.pool.connection() as conn:
                 conn.execute(schema_sql)
+                self._finish_password_migration(conn=conn, startup=True)
                 # Log lama yang memicu peringatan dicatat ke security_alerts (idempoten).
                 # Gagal di sini tidak boleh membuat database dianggap offline (gerbang tetap jalan).
                 try:
@@ -160,6 +190,30 @@ class LocalDB:
         except Exception as e:
             raise LocalDBError(_first_line(e))
         self._schema_ready = True
+
+    def _finish_password_migration(self, conn=None, startup=False):
+        """Hapus kolom password_hash jika semua akun sudah punya password teks biasa (lihat PASSWORD_MIGRATION_SQL)."""
+        if not self._password_hash_present:
+            return
+        def run(c):
+            had_hash = c.execute(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+                "AND table_name = 'users' AND column_name = 'password_hash'").fetchone() is not None
+            c.execute(PASSWORD_MIGRATION_SQL)
+            pending = c.execute(
+                "SELECT email FROM users WHERE COALESCE(password, '') = '' ORDER BY email").fetchall()
+            self._password_hash_present = bool(pending)
+            if pending and startup:
+                print(f"[WARN] {len(pending)} akun belum punya password teks biasa (masih hash lama): "
+                      f"{', '.join(r['email'] for r in pending)}. Akun ini otomatis dikonversi saat login "
+                      f"berhasil, atau isi kolom password di pgAdmin. Kolom password_hash dihapus setelah semua terisi.")
+            elif had_hash and not pending:
+                print("[OK] Semua akun memakai password teks biasa: kolom users.password_hash dihapus.")
+        if conn is not None:
+            run(conn)
+        else:
+            with self.pool.connection() as c:
+                run(c)
 
     def _query(self, sql, params=(), one=False):
         if self.pool is None:
@@ -377,13 +431,13 @@ class LocalDB:
 
     # ── Akun Petugas & Sesi Login ──────────────────
     def apply_remote_users(self, remote_users: list) -> int:
-        """Salin akun dari Supabase; password di-hash ulang hanya jika berubah."""
+        """Salin akun dari Supabase (password teks biasa); baris hanya ditulis ulang jika ada yang berubah."""
         if not remote_users:
             # Daftar kosong biasanya karena RLS/policy SELECT tabel users di Supabase, bukan karena
             # semua akun dihapus: jangan kosongkan akun lokal (dashboard tidak bisa login sama sekali).
             print("  [SYNC WARN] Supabase mengembalikan 0 akun users (cek RLS policy SELECT). Akun lokal dipertahankan.")
             return 0
-        local = {u["email"].lower(): u for u in self._query("SELECT * FROM users")}
+        local = {u["email"].strip().lower(): u for u in self._query("SELECT * FROM users")}
         seen = set()
         for ru in remote_users:
             email = (ru.get("email") or "").strip().lower()
@@ -392,21 +446,21 @@ class LocalDB:
             seen.add(email)
             current = local.get(email)
             role = normalize_role(ru.get("role"))
-            same_password = current is not None and verify_password(ru["password"], current["password_hash"])
-            if (same_password and current["name"] == ru.get("name") and current["role"] == role
+            if (current is not None and current["password"] == ru["password"]
+                    and current["name"] == ru.get("name") and current["role"] == role
                     and not current["local_only"]):
                 continue
-            pw_hash = current["password_hash"] if same_password else hash_password(ru["password"])
             self._query(
-                """INSERT INTO users (remote_id, name, email, password_hash, role, local_only, updated_at)
+                """INSERT INTO users (remote_id, name, email, password, role, local_only, updated_at)
                    VALUES (%s, %s, %s, %s, %s, FALSE, NOW())
                    ON CONFLICT (email) DO UPDATE SET remote_id = EXCLUDED.remote_id, name = EXCLUDED.name,
-                       password_hash = EXCLUDED.password_hash, role = EXCLUDED.role,
+                       password = EXCLUDED.password, role = EXCLUDED.role,
                        local_only = FALSE, updated_at = NOW()""",
-                (ru.get("id"), ru.get("name") or email, email, pw_hash, role))
+                (ru.get("id"), ru.get("name") or email, email, ru["password"], role))
         for email in set(local) - seen:
             if not local[email]["local_only"]:   # akun lokal (--local) tidak ikut dihapus
-                self._query("DELETE FROM users WHERE email = %s", (email,))
+                self._query("DELETE FROM users WHERE id = %s", (local[email]["id"],))
+        self._finish_password_migration()
         return len(seen)
 
     # ── Akun lokal (dibuat langsung di Mini PC, tidak dari Supabase) ──
@@ -417,13 +471,13 @@ class LocalDB:
         """Tambah/ubah akun langsung di PostgreSQL lokal. False jika email milik akun dari Supabase."""
         email = (email or "").strip().lower()
         row = self._query(
-            """INSERT INTO users (name, email, password_hash, role, local_only, updated_at)
+            """INSERT INTO users (name, email, password, role, local_only, updated_at)
                VALUES (%s, %s, %s, %s, TRUE, NOW())
-               ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name, password_hash = EXCLUDED.password_hash,
+               ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name, password = EXCLUDED.password,
                    role = EXCLUDED.role, updated_at = NOW()
                WHERE users.local_only
                RETURNING id""",
-            (name, email, hash_password(password), normalize_role(role)), one=True)
+            (name, email, password, normalize_role(role)), one=True)
         return row is not None
 
     def delete_local_user(self, email: str) -> bool:
@@ -436,10 +490,20 @@ class LocalDB:
         return self._query("SELECT COUNT(*) AS n FROM users", one=True)["n"]
 
     def authenticate(self, email: str, password: str):
-        user = self._query("SELECT * FROM users WHERE email = %s", ((email or "").strip().lower(),), one=True)
-        if user and verify_password(password or "", user["password_hash"]):
-            return user
-        return None
+        """Login dashboard. Email dicocokkan tanpa beda huruf besar/kecil & spasi (akun hasil INSERT pgAdmin);
+        password harus sama persis. Hash lama yang cocok langsung diganti teks biasa."""
+        email = (email or "").strip().lower()
+        if not email or not password:
+            return None
+        user = self._query("SELECT * FROM users WHERE LOWER(TRIM(email)) = %s ORDER BY id LIMIT 1",
+                           (email,), one=True)
+        if not user or not password_matches(password, user):
+            return None
+        if not user["password"]:   # masih hash lama -> simpan sebagai teks biasa
+            self._query("UPDATE users SET password = %s WHERE id = %s", (password, user["id"]))
+            self._finish_password_migration()
+        user["role"] = normalize_role(user["role"])
+        return user
 
     def create_session(self, email: str, hours=12) -> str:
         token = secrets.token_hex(32)
@@ -451,10 +515,13 @@ class LocalDB:
     def get_session_user(self, token: str):
         if not token:
             return None
-        return self._query(
+        user = self._query(
             """SELECT u.name, u.email, u.role FROM sessions s JOIN users u ON u.email = s.user_email
                WHERE s.token = %s AND s.expires_at > NOW()""",
             (token,), one=True)
+        if user:
+            user["role"] = normalize_role(user["role"])   # role diketik manual di pgAdmin (mis. 'admin ')
+        return user
 
     def delete_session(self, token: str):
         self._query("DELETE FROM sessions WHERE token = %s", (token,))

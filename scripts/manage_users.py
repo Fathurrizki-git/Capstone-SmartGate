@@ -10,7 +10,7 @@ Penggunaan:
     python scripts/manage_users.py --add
 
     # Menambah user via argumen:
-    python scripts/manage_users.py --add --name "Ahmad" --email "ahmad@untirta.ac.id" --password "rahasia123" --role USER
+    python scripts/manage_users.py --add --name "Ahmad" --email "ahmad@untirta.ac.id" --password "rahasia123" --role GUEST
 
     # Menghapus user berdasarkan email:
     python scripts/manage_users.py --delete ahmad@untirta.ac.id
@@ -18,8 +18,10 @@ Penggunaan:
     # Tambahkan --local untuk bekerja langsung di PostgreSQL lokal Mini PC (tanpa Supabase/internet).
     # Akun lokal bisa langsung login, tidak dihapus oleh sinkronisasi, dan TIDAK dikirim ke Supabase.
     # Jika email yang sama dibuat di Supabase, versi Supabase yang dipakai.
+    # Password lokal disimpan TEKS BIASA (kolom users.password), jadi akun juga bisa dibuat/diubah di pgAdmin:
+    #   INSERT INTO users (name, email, password) VALUES ('Petugas', 'petugas@untirta.ac.id', 'rahasia123');  -- role default GUEST
     python scripts/manage_users.py --local --list
-    python scripts/manage_users.py --local --add --name "Petugas" --email petugas@untirta.ac.id --password rahasia123 --role USER
+    python scripts/manage_users.py --local --add --name "Petugas" --email petugas@untirta.ac.id --password rahasia123 --role GUEST
     python scripts/manage_users.py --local --delete petugas@untirta.ac.id
 """
 
@@ -33,7 +35,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config
 
-VALID_ROLES = ("ADMIN", "USER")
+VALID_ROLES = ("ADMIN", "GUEST")   # USER (nama lama) diterima sebagai GUEST
+
+
+def _role_input(role):
+    role = str(role).strip().upper()
+    return "GUEST" if role == "USER" else role
 
 
 def get_headers():
@@ -85,10 +92,10 @@ def add_user(name=None, email=None, password=None, role=None):
     if not password:
         password = input("Password: ").strip()
     if not role:
-        print("Pilihan Role: [1] ADMIN (semua halaman)  [2] USER (Dashboard, Trendline, Vehicle Log, HMI)")
+        print("Pilihan Role: [1] ADMIN (semua halaman)  [2] GUEST (Dashboard, Trendline, Vehicle Log, HMI)")
         pilihan = input("Pilih Role (1/2, default 2): ").strip()
-        role = "ADMIN" if pilihan == "1" else "USER"
-    role = str(role).strip().upper()
+        role = "ADMIN" if pilihan == "1" else "GUEST"
+    role = _role_input(role)
     if role not in VALID_ROLES:
         print(f"[ERROR] Role harus salah satu dari: {', '.join(VALID_ROLES)}")
         return
@@ -101,7 +108,7 @@ def add_user(name=None, email=None, password=None, role=None):
         "name": name,
         "email": email.lower(),
         "password": password,
-        "role": role
+        "role": "USER" if role == "GUEST" else role   # Supabase: CHECK role IN (ADMIN, USER); ditarik lokal jadi GUEST
     }
 
     try:
@@ -163,9 +170,9 @@ def local_add(name=None, email=None, password=None, role=None):
     if not password:
         password = input("Password: ").strip()
     if not role:
-        pilihan = input("Pilih Role [1] ADMIN [2] USER (default 2): ").strip()
-        role = "ADMIN" if pilihan == "1" else "USER"
-    role = str(role).strip().upper()
+        pilihan = input("Pilih Role [1] ADMIN [2] GUEST (default 2): ").strip()
+        role = "ADMIN" if pilihan == "1" else "GUEST"
+    role = _role_input(role)
     if role not in VALID_ROLES:
         print(f"[ERROR] Role harus salah satu dari: {', '.join(VALID_ROLES)}")
         return
@@ -198,7 +205,7 @@ if __name__ == '__main__':
     parser.add_argument('--name', type=str, help="Nama lengkap user")
     parser.add_argument('--email', type=str, help="Email user")
     parser.add_argument('--password', type=str, help="Password user")
-    parser.add_argument('--role', type=str, help="Role user: ADMIN atau USER")
+    parser.add_argument('--role', type=str, help="Role user: ADMIN atau GUEST (default GUEST)")
     parser.add_argument('--local', action='store_true',
                         help="Kelola akun langsung di PostgreSQL lokal Mini PC (bukan Supabase)")
 

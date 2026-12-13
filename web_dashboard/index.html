@@ -245,7 +245,7 @@ h1,h2,h3,p{margin:0}
 .avatar{width:34px;height:34px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;background:linear-gradient(135deg,var(--blue),var(--cyan))}
 .user-chip .u-name{font-weight:600;font-size:13px}
 .user-chip .u-role{font-size:11px;color:var(--graygray-400)}
-/* Akun role USER: menu & tombol khusus ADMIN disembunyikan */
+/* Akun role GUEST: menu & tombol khusus ADMIN disembunyikan */
 body.role-limited .admin-only{display:none!important}
 /* Placeholder plat tidak ikut huruf kapital/tebal input-nya */
 #qreg-plate::placeholder{text-transform:none;font-weight:400;letter-spacing:0}
@@ -666,7 +666,7 @@ body.modal-open{overflow:hidden}
 .hmi-hit{cursor:pointer;outline:none}
 .hmi-hit path{fill:rgba(0,0,0,0);stroke:transparent;stroke-width:2;stroke-dasharray:6 5;transition:stroke .15s,fill .15s}
 .hmi-hit:hover path,.hmi-hit:focus-visible path{stroke:rgba(255,181,71,.85);fill:rgba(255,181,71,.07)}
-/* Role USER: HMI hanya monitoring (area palang/panel box tidak bisa diklik) */
+/* Role GUEST: HMI hanya monitoring (area palang/panel box tidak bisa diklik) */
 body.role-limited .hmi-hit{display:none}
 .hmi-gate-card{max-width:430px}
 .hmi-gate-head{display:flex;align-items:center;gap:12px;margin-bottom:16px}
@@ -1821,11 +1821,11 @@ body.role-limited .hmi-hit{display:none}
     try { sessionStorage.removeItem(AUTH_KEY); } catch (e) { }
   }
   function currentUser() { return getAuth() || memAuth; }
-  // Dua role akun: ADMIN (semua halaman) dan USER (Dashboard, Trendline, Vehicle Log, HMI).
+  // Dua role akun: ADMIN (semua halaman) dan GUEST (Dashboard, Trendline, Vehicle Log, HMI).
   // Registered Vehicles, Security Notification & Quick Registration khusus ADMIN.
-  // Nilai lain (mis. SATPAM lama) dianggap USER.
+  // Nilai lain (mis. USER/SATPAM lama) dianggap GUEST.
   var ADMIN_ROUTES = { vehicles: 1, security: 1, 'system-log': 1 };
-  function normRole(r) { return String(r || '').trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER'; }
+  function normRole(r) { return String(r || '').trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'GUEST'; }
   function isAdmin() {
     var u = currentUser();
     return !!u && normRole(u.role) === 'ADMIN';
@@ -3010,7 +3010,7 @@ body.role-limited .hmi-hit{display:none}
     n.textContent = note;
   }
   function openHmiGateModal() {
-    if (!isAdmin()) return;   // role USER hanya monitoring
+    if (!isAdmin()) return;   // role GUEST hanya monitoring
     $('#hmi-gate-modal').hidden = false;
     updateModalScrollLock();
     hmiGateModalUpdate();

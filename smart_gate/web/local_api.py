@@ -148,7 +148,7 @@ def handle(handler, method: str, path: str, db):
             return send_json(handler, 200, {"times": db.list_out_times(since, until)})
         if method == "GET" and path == "/api/vehicles":
             return send_json(handler, 200, {"vehicles": [_vehicle_out(r) for r in db.list_vehicles()]})
-        # Role USER hanya monitoring: ubah/hapus kendaraan, buka palang & perintah HMI khusus ADMIN
+        # Role GUEST hanya monitoring: ubah/hapus kendaraan, buka palang & perintah HMI khusus ADMIN
         if method == "POST" and path in ("/api/vehicles", "/api/vehicles/delete", "/api/gate/open", "/api/system/command",
                                          "/api/camera/focus", "/api/camera/refresh") \
                 and str(user.get("role") or "").upper() != "ADMIN":

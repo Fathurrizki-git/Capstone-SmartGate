@@ -39,7 +39,7 @@ Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd
 - **Sistem Keselamatan Palang Ganda (*Dual IR Sensor + Re-Trigger Protection*):**
   Sensor IR 1 (sebelum palang) mendeteksi kedatangan kendaraan sehingga kamera tidak memproses OCR terus-menerus saat area kosong. Setelah palang terbuka, Sensor IR 2 (setelah palang) memantau kendaraan melintas, menunggu seluruh bodi kendaraan bebas dari sensor, lalu menjalankan *Safety Countdown Timer* (`2.0 detik`). Jika Sensor IR 2 kembali terhalang selama hitung mundur, timer langsung **direset penuh** sehingga palang tidak pernah menimpa kendaraan.
 - **Arsitektur Database *Local-First* + Salinan Cloud Supabase:**
-  **PostgreSQL lokal** di Mini PC adalah sumber data utama (verifikasi instan & tahan gangguan internet). *Background worker* `SyncWorker` mengirim salinan log kendaraan, perubahan kendaraan, dan dokumentasi peringatan keamanan (`security_alerts`) ke **Supabase** saat online, serta menarik pendaftaran baru dari portal `/register` dan akun petugas (di-hash ulang dengan `PBKDF2-SHA256` 200.000 iterasi di lokal). Dashboard petugas tidak pernah membaca Supabase langsung.
+  **PostgreSQL lokal** di Mini PC adalah sumber data utama (verifikasi instan & tahan gangguan internet). *Background worker* `SyncWorker` mengirim salinan log kendaraan, perubahan kendaraan, dan dokumentasi peringatan keamanan (`security_alerts`) ke **Supabase** saat online, serta menarik pendaftaran baru dari portal `/register` dan akun petugas (disimpan lokal sebagai teks biasa di kolom `users.password` agar bisa dikelola langsung lewat pgAdmin). Dashboard petugas tidak pernah membaca Supabase langsung.
 - **Web Dashboard SPA, HMI Real-Time & Live Kamera MJPEG *Zero-Delay*:**
   Aplikasi web (`web_dashboard/index.html`) selalu disajikan oleh Mini PC: di jaringan lokal (`http://<IP-Mini-PC>:5050`) maupun dari internet lewat **Cloudflare Tunnel** (domain → nginx Mini PC → `:5050`). Seluruh data, perintah HMI, dan aksi buka palang berjalan ke API lokal Mini PC (same-origin), disertai **Live Stream Kamera MJPEG** berlatensi rendah, halaman **HMI** (status sensor, palang, LCD, RFID tiap 0,5 detik), dan panel **Hasil Snapshot Sistem** beranotasi kotak plat.
 - **Ketahanan Perangkat Keras (*Hardware Fault-Tolerance & Simulation Mode*):**
@@ -111,7 +111,7 @@ flowchart LR
 | Komponen | Peran |
 |---|---|
 | **`main.py`** (service `smartgate`) | Logika gerbang, ALPR, verifikasi, server `:5050` (dashboard, API `/api/*`, live kamera). Otomatis jalan saat boot & restart 5 detik setelah crash |
-| **PostgreSQL lokal** | Sumber data utama: kendaraan, log, akun (hash PBKDF2), sesi login, security_alerts. Semua keputusan gerbang & dashboard membaca dari sini |
+| **PostgreSQL lokal** | Sumber data utama: kendaraan, log, akun (password teks biasa), sesi login, security_alerts. Semua keputusan gerbang & dashboard membaca dari sini |
 | **nginx** | Menyajikan `web_dashboard/` di port 80 dan meneruskan `/api/`, `/video_feed`, `/capture`, `/snapshot`, `/status` ke `127.0.0.1:5050` |
 | **cloudflared** | Cloudflare Tunnel: domain HTTPS → nginx, tanpa membuka port router |
 | **Supabase** | Salinan cloud (backup log, kendaraan, security_alerts) + tempat portal `/register` menyimpan pendaftaran + sumber akun petugas. Tidak dipakai dashboard petugas. Jika offline / tidak dikonfigurasi, gerbang & dashboard tetap berjalan |
@@ -132,7 +132,7 @@ flowchart LR
 | **Deteksi Plat via Cloud Fallback** | `ALPR_ENGINE = "CLOUD"` (Plate Recognizer) | ❌ Tidak tersedia (gunakan mode `LOCAL` atau buka manual) |
 | **Verifikasi Ganda (Plat + RFID) & Auto-Bind** | PostgreSQL Lokal (`registered_vehicles`) | ✅ **Tetap Berjalan Instan** (termasuk *Auto-Bind* kartu baru) |
 | **Pencatatan Log Kendaraan & Security Alert** | PostgreSQL Lokal → Antrean `SyncWorker` | ✅ **Tersimpan Aman di Lokal**, otomatis dikirim ke Supabase saat online dengan `created_at` asli |
-| **Login, Monitoring & CRUD di Dashboard** | `http://<IP-Mini-PC>:5050` / domain Cloudflare Tunnel (`/api/*`) | ✅ **Tetap Berfungsi Penuh** dari jaringan lokal (akun di-cache lokal dengan hash PBKDF2); akses lewat domain butuh internet di Mini PC |
+| **Login, Monitoring & CRUD di Dashboard** | `http://<IP-Mini-PC>:5050` / domain Cloudflare Tunnel (`/api/*`) | ✅ **Tetap Berfungsi Penuh** dari jaringan lokal (akun disimpan di database lokal); akses lewat domain butuh internet di Mini PC |
 | **Live Stream Kamera & Hasil Snapshot** | `/video_feed`, `/capture` (lokal `:5050` / domain via nginx) | ✅ **Tetap Berjalan Real-Time** via WiFi/LAN lokal |
 | **HMI & Perintah Gerbang (Buzzer, Capture)** | `GET /api/system/status`, `POST /api/system/command` | ✅ **Tetap Berjalan** via WiFi/LAN lokal |
 | **Akses Dashboard dari Internet** | `https://<domain>` → Cloudflare Tunnel → nginx → `:5050` | ❌ Tidak tersedia saat internet Mini PC putus (gunakan alamat LAN) |
@@ -354,7 +354,7 @@ Skema lokal didefinisikan di [`smart_gate/database/local_schema.sql`](smart_gate
 | **`registered_vehicles`** | Lokal & Supabase | Data kendaraan civitas (`plate`, `owner`, `category` ∈ `{STUDENT, LECTURER, ACADEMIC COMMUNITY, OTHERS}`, `nim_nip`, `rfid_uid` unik, `updated_at`). Di lokal dilengkapi kolom *generated* `plate_norm` (`UPPER` alfanumerik tanpa spasi, `UNIQUE`) untuk pencocokan cepat kebal format spasi, serta penanda `remote_id`, `dirty`, dan *soft-delete* `deleted`. |
 | **`vehicle_logs`** | Lokal & Supabase | Riwayat aktivitas gerbang (`plate`, `name`, `category`, `nim_nip`, `status`, `method` ∈ `{ALPR+RFID, ALPR, MANUAL, WEB_MANUAL}`, `direction = 'OUT'`, `confidence`, `region`, `client_uuid` unik anti-duplikat). Di lokal memiliki penanda antrean `synced` (`FALSE` = belum terkirim). |
 | **`security_alerts`** | Lokal & Supabase | Dokumentasi peringatan keamanan (`log_uuid` PK mengacu pada `vehicle_logs.client_uuid`, `alert_type` ∈ `{UNREGISTERED, RFID_MISMATCH, RFID_TIMEOUT, MANUAL_OPEN, OCR_LOW}`, `severity`, `title`, `description`, `plate`, `rfid_uid`, `confidence`). Dibangkitkan otomatis secara idempoten oleh query SQL `SECURITY_ALERTS_FROM_LOGS_SQL` di `local_db.py` setiap kali log baru masuk. |
-| **`users`** | Lokal & Supabase | Akun operator dashboard (`name`, `email` unik, `role` ∈ `{ADMIN, USER}`; ADMIN = semua halaman, USER = Dashboard, Trendline, Vehicle Log, HMI). Di Supabase disimpan *plaintext* (dipakai fallback login portal `/register`); saat ditarik ke Mini PC otomatis di-hash menggunakan **`PBKDF2-SHA256` (200.000 iterasi + 16-byte random salt)** ke kolom `password_hash`. |
+| **`users`** | Lokal & Supabase | Akun operator dashboard (`name`, `email` unik, lokal: `role` ∈ `{ADMIN, GUEST}`; ADMIN = semua halaman, GUEST = Dashboard, Trendline, Vehicle Log, HMI; Supabase masih memakai nama `USER` yang otomatis menjadi `GUEST` saat ditarik). Password disimpan **teks biasa** dalam satu kolom `password` (Supabase maupun lokal; keputusan sadar agar akun bisa dilihat/diubah langsung di pgAdmin — lindungi akses database & file backup). Database lama dengan kolom hash PBKDF2 `password_hash` dimigrasi otomatis: akun berhash tetap bisa login lalu dikonversi, dan kolom `password_hash` dihapus begitu semua akun punya password teks biasa. Akun baru bisa dibuat di pgAdmin: `INSERT INTO users (name, email, password) VALUES ('Petugas', 'petugas@untirta.ac.id', 'rahasia123');` (`role` default `GUEST`, otomatis `local_only` sehingga tidak dihapus sinkronisasi; email dicocokkan tanpa beda huruf besar/kecil). |
 | **`sessions`** | Khusus Lokal | Token sesi login dashboard lokal (`token` 64 karakter hex, `user_email`, `expires_at` 12 jam) agar petugas tidak ter-logout meskipun `main.py` di-restart. |
 
 ### Siklus Kerja `SyncWorker` (`sync_worker.py`)
@@ -365,7 +365,7 @@ Skema lokal didefinisikan di [`smart_gate/database/local_schema.sql`](smart_gate
    - **Push Perubahan Kendaraan Lokal (`_push_vehicles`):** Mengirim kendaraan berstatus `dirty = TRUE` (hapus permanen via `DELETE` untuk baris `deleted = TRUE`, perbarui via `PATCH` jika punya `remote_id`, atau *upsert* `on_conflict=plate` untuk kendaraan baru / hasil *Auto-Bind*).
    - **Pull Daftar Kendaraan (`_pull_vehicles`):** Menarik seluruh kendaraan dari Supabase (`apply_remote_vehicles`). Perubahan lokal (`dirty`) dilindungi agar tidak tertimpa kecuali `updated_at` di Supabase lebih baru; baris yang dihapus di cloud ikut dibersihkan di lokal.
    - **Push Security Notification (`_push_security_alerts`):** Mengunggah baris `security_alerts` baru ke Supabase (`ignore-duplicates`).
-   - **Pull Akun Petugas (`_pull_users`):** Setiap `60 detik`, menyelaraskan daftar akun dari Supabase ke PostgreSQL lokal dan memperbarui hash PBKDF2 hanya jika password berubah.
+   - **Pull Akun Petugas (`_pull_users`):** Setiap `60 detik`, menyelaraskan daftar akun dari Supabase ke PostgreSQL lokal dan menulis ulang baris hanya jika nama/role/password berubah. Akun yang berasal dari Supabase akan ditimpa versi Supabase pada pull berikutnya — ubah akun seperti itu di Supabase, atau buat akun lokal sendiri.
 
 Perintah buka palang & HMI dari dashboard tidak lewat Supabase: langsung ke API lokal (`/api/gate/open`, `/api/system/command`).
 
@@ -415,7 +415,7 @@ Disediakan oleh [`smart_gate/web/stream_server.py`](smart_gate/web/stream_server
 
 | Metode | Endpoint | Payload / Query | Respons & Fungsi |
 |---|---|---|---|
-| `POST` | `/api/login` | `{email, password}` | Memverifikasi password terhadap hash PBKDF2 lokal & mengembalikan `{token, user}` (berlaku 12 jam) |
+| `POST` | `/api/login` | `{email, password}` | Memverifikasi password terhadap tabel `users` lokal (password teks biasa) & mengembalikan `{token, user}` (berlaku 12 jam) |
 | `POST` | `/api/logout` | — | Menghapus token sesi aktif dari tabel `sessions` |
 | `GET` | `/api/me` | — | Mengembalikan profil `{user: {name, email, role}}` pemilik sesi |
 | `GET` | `/api/logs` | `?limit=150` (maks `1000`) | Daftar log kendaraan terbaru dari PostgreSQL lokal beserta flag `synced` |
@@ -672,7 +672,7 @@ python main.py --image uji_alpr/uji1.jpg
   Saat `main.py` berjalan, buka browser dari PC/Tablet/HP di jaringan WiFi/LAN yang sama ke alamat yang tercetak di terminal:
   - Dashboard Petugas: `http://<IP-Mini-PC>:5050`
   - Portal Mandiri Civitas: `http://<IP-Mini-PC>:5050/register`
-  - *Akun Demo Awal (dari `schema.sql`):* `admin@untirta.ac.id` / `admin123` (Role: `ADMIN`) atau `petugas@untirta.ac.id` / `petugas123` (Role: `USER`).
+  - *Akun Demo Awal (dari `schema.sql`):* `admin@untirta.ac.id` / `admin123` (Role: `ADMIN`) atau `petugas@untirta.ac.id` / `petugas123` (Role: `GUEST`; di Supabase tertulis `USER`).
 - **Mode Pengembangan UI Saja (Tanpa `main.py`):**
   ```bash
   cd web_dashboard
@@ -812,7 +812,7 @@ Mengelola akun login petugas/admin di Supabase:
 python scripts/manage_users.py --list
 
 # Menambahkan akun baru:
-python scripts/manage_users.py --add --name "Petugas Shift Pagi" --email "pagi@untirta.ac.id" --password "rahasia123" --role USER
+python scripts/manage_users.py --add --name "Petugas Shift Pagi" --email "pagi@untirta.ac.id" --password "rahasia123" --role GUEST
 
 # Menghapus akun berdasarkan email:
 python scripts/manage_users.py --delete pagi@untirta.ac.id

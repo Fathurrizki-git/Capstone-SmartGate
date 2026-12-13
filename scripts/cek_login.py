@@ -1,6 +1,7 @@
 """
 Diagnosa login dashboard: bandingkan akun di Supabase dengan akun di PostgreSQL lokal Mini PC.
-Hanya membaca (tidak mengubah Supabase maupun database lokal). Password tidak ditampilkan.
+Hanya membaca (tidak mengubah Supabase maupun database lokal). Password tidak ditampilkan
+(password lokal disimpan teks biasa: lihat langsung kolom users.password di pgAdmin).
 
 Penggunaan (dari root proyek, di Mini PC):
     python scripts/cek_login.py                                  # daftar akun Supabase vs lokal
@@ -15,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import requests
 import config
-from smart_gate.database.local_db import LocalDB, LocalDBError, verify_password
+from smart_gate.database.local_db import LocalDB, LocalDBError, password_matches
 
 
 def main():
@@ -51,10 +52,12 @@ def main():
     local = None
     try:
         db = LocalDB()
-        local = db._query("SELECT email, role, password_hash, updated_at FROM users ORDER BY email")
+        local = db._query("SELECT * FROM users ORDER BY email")   # password_hash hanya ada di database lama
         print(f"\n[2] PostgreSQL lokal: {len(local)} akun")
         for u in local:
-            print(f"    - {u['email']!r:40} role={u['role']}  diperbarui {u['updated_at']}")
+            fmt = "teks biasa" if u["password"] else "HASH LAMA (jadi teks biasa saat login berhasil)"
+            src = "lokal" if u["local_only"] else "Supabase"
+            print(f"    - {u['email']!r:40} role={u['role']}  sumber={src}  password={fmt}  diperbarui {u['updated_at']}")
     except LocalDBError as e:
         print(f"\n[2] [ERROR] Database lokal tidak bisa diakses: {e}")
 
@@ -78,12 +81,18 @@ def main():
                     else:
                         print(f"    Supabase : password TIDAK cocok (panjang di Supabase {len(pw)}, diketik {len(args.password)})")
         if local is not None:
-            lu = next((u for u in local if u["email"] == email), None)
+            lu = next((u for u in local if u["email"].strip().lower() == email), None)
             if not lu:
-                print("    Lokal    : email TIDAK ada -> akun belum tersinkron ke Mini PC")
+                print("    Lokal    : email TIDAK ada -> akun belum tersinkron ke Mini PC / belum dibuat di pgAdmin")
             elif args.password is not None:
-                ok = verify_password(args.password, lu["password_hash"])
-                print(f"    Lokal    : password {'COCOK -> login seharusnya berhasil' if ok else 'TIDAK cocok -> hash lokal masih versi lama'}")
+                if password_matches(args.password, lu):
+                    print("    Lokal    : password COCOK -> login seharusnya berhasil")
+                elif lu["password"] and lu["password"].strip() == args.password:
+                    print("    Lokal    : password cocok TETAPI ada spasi/enter di awal/akhir kolom password (perbaiki di pgAdmin)")
+                elif lu["password"]:
+                    print(f"    Lokal    : password TIDAK cocok (panjang di database {len(lu['password'])}, diketik {len(args.password)})")
+                else:
+                    print("    Lokal    : password TIDAK cocok dengan hash lama -> isi kolom password di pgAdmin")
 
 
 if __name__ == "__main__":
