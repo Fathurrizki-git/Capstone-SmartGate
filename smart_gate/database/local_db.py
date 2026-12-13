@@ -378,6 +378,11 @@ class LocalDB:
     # ── Akun Petugas & Sesi Login ──────────────────
     def apply_remote_users(self, remote_users: list) -> int:
         """Salin akun dari Supabase; password di-hash ulang hanya jika berubah."""
+        if not remote_users:
+            # Daftar kosong biasanya karena RLS/policy SELECT tabel users di Supabase, bukan karena
+            # semua akun dihapus: jangan kosongkan akun lokal (dashboard tidak bisa login sama sekali).
+            print("  [SYNC WARN] Supabase mengembalikan 0 akun users (cek RLS policy SELECT). Akun lokal dipertahankan.")
+            return 0
         local = {u["email"].lower(): u for u in self._query("SELECT * FROM users")}
         seen = set()
         for ru in remote_users:
@@ -388,18 +393,44 @@ class LocalDB:
             current = local.get(email)
             role = normalize_role(ru.get("role"))
             same_password = current is not None and verify_password(ru["password"], current["password_hash"])
-            if same_password and current["name"] == ru.get("name") and current["role"] == role:
+            if (same_password and current["name"] == ru.get("name") and current["role"] == role
+                    and not current["local_only"]):
                 continue
             pw_hash = current["password_hash"] if same_password else hash_password(ru["password"])
             self._query(
-                """INSERT INTO users (remote_id, name, email, password_hash, role, updated_at)
-                   VALUES (%s, %s, %s, %s, %s, NOW())
+                """INSERT INTO users (remote_id, name, email, password_hash, role, local_only, updated_at)
+                   VALUES (%s, %s, %s, %s, %s, FALSE, NOW())
                    ON CONFLICT (email) DO UPDATE SET remote_id = EXCLUDED.remote_id, name = EXCLUDED.name,
-                       password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, updated_at = NOW()""",
+                       password_hash = EXCLUDED.password_hash, role = EXCLUDED.role,
+                       local_only = FALSE, updated_at = NOW()""",
                 (ru.get("id"), ru.get("name") or email, email, pw_hash, role))
         for email in set(local) - seen:
-            self._query("DELETE FROM users WHERE email = %s", (email,))
+            if not local[email]["local_only"]:   # akun lokal (--local) tidak ikut dihapus
+                self._query("DELETE FROM users WHERE email = %s", (email,))
         return len(seen)
+
+    # ── Akun lokal (dibuat langsung di Mini PC, tidak dari Supabase) ──
+    def list_users(self):
+        return self._query("SELECT id, name, email, role, local_only, updated_at FROM users ORDER BY id")
+
+    def add_local_user(self, name: str, email: str, password: str, role: str) -> bool:
+        """Tambah/ubah akun langsung di PostgreSQL lokal. False jika email milik akun dari Supabase."""
+        email = (email or "").strip().lower()
+        row = self._query(
+            """INSERT INTO users (name, email, password_hash, role, local_only, updated_at)
+               VALUES (%s, %s, %s, %s, TRUE, NOW())
+               ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name, password_hash = EXCLUDED.password_hash,
+                   role = EXCLUDED.role, updated_at = NOW()
+               WHERE users.local_only
+               RETURNING id""",
+            (name, email, hash_password(password), normalize_role(role)), one=True)
+        return row is not None
+
+    def delete_local_user(self, email: str) -> bool:
+        """Hapus akun lokal (beserta sesinya). Akun dari Supabase tidak bisa dihapus di sini."""
+        row = self._query("DELETE FROM users WHERE email = %s AND local_only RETURNING id",
+                          ((email or "").strip().lower(),), one=True)
+        return row is not None
 
     def count_users(self) -> int:
         return self._query("SELECT COUNT(*) AS n FROM users", one=True)["n"]

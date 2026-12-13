@@ -762,6 +762,24 @@ python main.py --image uji_alpr/uji1.jpg
    sudo systemctl enable --now cloudflared
    ```
 5. **Disarankan:** `sudo systemctl disable --now ModemManager` (dapat mengganggu port serial ESP32). Pemeriksaan sehari-hari ada di bagian [Cek Kondisi Sistem](#-cek-kondisi-sistem-mini-pc-ubuntu).
+6. **Backup harian database lokal** (`pg_dump` format custom, disimpan `BACKUP_KEEP_DAYS` hari di `BACKUP_DIR`, default `/opt/smartgate/backups/db`):
+   ```bash
+   sudo cp /opt/smartgate/scripts/systemd/smartgate-backup.* /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now smartgate-backup.timer   # tiap hari 02:00 (menyusul saat menyala jika Mini PC mati)
+   sudo systemctl start smartgate-backup                # uji sekarang
+   journalctl -u smartgate-backup -n 20                 # hasil: [OK] Backup tersimpan: ...
+   systemctl list-timers smartgate-backup               # jadwal berikutnya
+   ```
+   Backup manual / daftar backup: `venv/bin/python scripts/backup_db.py` / `--list`.
+   **Restore** (isi database diganti isi backup; data setelah waktu backup hilang):
+   ```bash
+   sudo systemctl stop smartgate                        # wajib, dan putuskan koneksi pgAdmin
+   venv/bin/python scripts/restore_db.py --list
+   venv/bin/python scripts/restore_db.py latest         # atau nama file smart_gate_YYYYMMDD_HHMMSS.dump
+   sudo systemctl start smartgate
+   ```
+   Sebelum mengganti isi, `restore_db.py` otomatis membuat backup pengaman `smart_gate_pre_restore_*.dump` (restore salah file masih bisa dibatalkan), dan `pg_restore` berjalan dalam satu transaksi (gagal = database tidak berubah). File `.dump` juga bisa dipulihkan lewat pgAdmin (klik kanan database → *Restore...*, format *Custom or tar*). Backup ada di disk yang sama dengan database: untuk perlindungan dari kerusakan disk, salin berkala ke flashdisk/PC lain (mis. `scp capstone7@192.168.2.2:/opt/smartgate/backups/db/*.dump .`) atau arahkan `BACKUP_DIR` ke disk lain.
 
 ---
 

@@ -14,6 +14,13 @@ Penggunaan:
 
     # Menghapus user berdasarkan email:
     python scripts/manage_users.py --delete ahmad@untirta.ac.id
+
+    # Tambahkan --local untuk bekerja langsung di PostgreSQL lokal Mini PC (tanpa Supabase/internet).
+    # Akun lokal bisa langsung login, tidak dihapus oleh sinkronisasi, dan TIDAK dikirim ke Supabase.
+    # Jika email yang sama dibuat di Supabase, versi Supabase yang dipakai.
+    python scripts/manage_users.py --local --list
+    python scripts/manage_users.py --local --add --name "Petugas" --email petugas@untirta.ac.id --password rahasia123 --role USER
+    python scripts/manage_users.py --local --delete petugas@untirta.ac.id
 """
 
 import os
@@ -129,6 +136,60 @@ def delete_user(email):
         print(f"\n[ERROR] Gagal menghapus user: {e}")
 
 
+def _local_db():
+    from smart_gate.database.local_db import LocalDB
+    return LocalDB()
+
+
+def local_list():
+    users = _local_db().list_users()
+    print("\n" + "=" * 78)
+    print(f"  DAFTAR USER DI DATABASE LOKAL MINI PC ({len(users)} Akun)")
+    print("=" * 78)
+    print(f"{'ID':<5} | {'NAMA':<20} | {'EMAIL':<30} | {'ROLE':<6} | SUMBER")
+    print("-" * 78)
+    for u in users:
+        sumber = "LOKAL" if u["local_only"] else "Supabase"
+        print(f"{u['id']:<5} | {u['name'][:20]:<20} | {u['email'][:30]:<30} | {u['role']:<6} | {sumber}")
+    print("=" * 78 + "\n")
+
+
+def local_add(name=None, email=None, password=None, role=None):
+    if not name:
+        print("\n=== TAMBAH USER KE DATABASE LOKAL MINI PC ===")
+        name = input("Nama Lengkap: ").strip()
+    if not email:
+        email = input("Email: ").strip()
+    if not password:
+        password = input("Password: ").strip()
+    if not role:
+        pilihan = input("Pilih Role [1] ADMIN [2] USER (default 2): ").strip()
+        role = "ADMIN" if pilihan == "1" else "USER"
+    role = str(role).strip().upper()
+    if role not in VALID_ROLES:
+        print(f"[ERROR] Role harus salah satu dari: {', '.join(VALID_ROLES)}")
+        return
+    if not name or not email or not password:
+        print("[ERROR] Nama, email, dan password wajib diisi!")
+        return
+    if _local_db().add_local_user(name, email, password, role):
+        print(f"\n[SUKSES] Akun lokal '{email.strip().lower()}' ({role}) tersimpan. Bisa langsung login.")
+    else:
+        print(f"\n[GAGAL] Email '{email}' adalah akun dari Supabase. Ubah lewat Supabase, bukan --local.")
+
+
+def local_delete(email):
+    if not email:
+        email = input("Email akun lokal yang ingin dihapus: ").strip()
+    if input(f"Yakin hapus akun lokal '{email}'? (y/N): ").strip().lower() != 'y':
+        print("Penghapusan dibatalkan.")
+        return
+    if _local_db().delete_local_user(email):
+        print(f"\n[SUKSES] Akun lokal '{email}' dihapus.")
+    else:
+        print(f"\n[GAGAL] '{email}' tidak ada atau bukan akun lokal (akun Supabase dihapus lewat Supabase).")
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Pengelola User Supabase ALPR FT Untirta")
     parser.add_argument('--list', action='store_true', help="Tampilkan daftar semua user")
@@ -138,10 +199,19 @@ if __name__ == '__main__':
     parser.add_argument('--email', type=str, help="Email user")
     parser.add_argument('--password', type=str, help="Password user")
     parser.add_argument('--role', type=str, help="Role user: ADMIN atau USER")
+    parser.add_argument('--local', action='store_true',
+                        help="Kelola akun langsung di PostgreSQL lokal Mini PC (bukan Supabase)")
 
     args = parser.parse_args()
 
-    if args.list:
+    if args.local:
+        if args.add:
+            local_add(args.name, args.email, args.password, args.role)
+        elif args.delete is not None:
+            local_delete(args.delete)
+        else:
+            local_list()
+    elif args.list:
         list_users()
     elif args.add:
         add_user(args.name, args.email, args.password, args.role)

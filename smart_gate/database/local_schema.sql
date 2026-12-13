@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS users (
   role VARCHAR(50) NOT NULL,
   updated_at TIMESTAMPTZ(0) NOT NULL DEFAULT NOW()::TIMESTAMPTZ(0)
 );
+-- Akun yang dibuat langsung di Mini PC (manage_users.py --local): tidak dihapus oleh sinkronisasi
+-- walau tidak ada di Supabase. Jika email yang sama muncul di Supabase, versi Supabase yang dipakai.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS local_only BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- 2. SESI LOGIN DASHBOARD LOKAL (tetap berlaku walau program di-restart)
 CREATE TABLE IF NOT EXISTS sessions (

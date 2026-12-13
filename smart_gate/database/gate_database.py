@@ -198,6 +198,9 @@ class GateDatabase:
     # ── API Dashboard Lokal (dipakai stream_server.py) ──
     def login(self, email: str, password: str):
         user = self.local.authenticate(email, password)
+        if not user and self.sync.refresh_users_now():
+            # Akun baru / email / password baru diganti di Supabase: cek ulang setelah tarik segera
+            user = self.local.authenticate(email, password)
         if not user:
             return None
         token = self.local.create_session(user["email"])

@@ -22,6 +22,7 @@ import config
 from smart_gate.database.local_db import LocalDBError, LOG_FIELDS, VEHICLE_FIELDS
 
 USERS_PULL_INTERVAL = 60
+USERS_REFRESH_MIN_GAP = 5   # Jeda minimum tarik akun segera saat login gagal (cegah membanjiri Supabase)
 WIB = timezone(timedelta(hours=7))
 
 
@@ -45,6 +46,7 @@ class SyncWorker:
         self.has_vehicle_updated_at = None  # Kolom registered_vehicles.updated_at tersedia di Supabase?
         self.has_security_alerts = None     # Tabel security_alerts tersedia di Supabase?
         self._last_users_pull = 0.0
+        self._last_users_refresh = 0.0
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -244,6 +246,34 @@ class SyncWorker:
         res = self._req('GET', 'users?select=id,name,email,password,role')
         if res.status_code == 200:
             self.db.apply_remote_users(res.json())
+        else:
+            print(f"  [SYNC WARN] Akun users gagal ditarik dari Supabase ({res.status_code}): {res.text[:120]}")
+
+    def refresh_users_now(self, timeout=3.0) -> bool:
+        """
+        Ambil segera akun dari Supabase (login gagal: email/password mungkin baru diganti di Supabase
+        dan belum tertarik oleh siklus USERS_PULL_INTERVAL). Dibatasi sekali per USERS_REFRESH_MIN_GAP
+        detik agar percobaan login berulang tidak membanjiri Supabase.
+        """
+        if not self.enabled or not self.online:
+            return False
+        now = time.time()
+        if now - self._last_users_refresh < USERS_REFRESH_MIN_GAP:
+            return False
+        self._last_users_refresh = now
+        if not self._lock.acquire(timeout=timeout):
+            return False
+        try:
+            res = self._req('GET', 'users?select=id,name,email,password,role', timeout=timeout)
+            if res.status_code == 200:
+                self.db.apply_remote_users(res.json())
+                self._last_users_pull = time.time()
+                return True
+        except (requests.RequestException, LocalDBError):
+            pass
+        finally:
+            self._lock.release()
+        return False
 
     def refresh_vehicles_now(self, timeout=3.0) -> bool:
         """Ambil segera daftar kendaraan Supabase (saat plat tidak ditemukan di lokal, misal baru daftar)."""

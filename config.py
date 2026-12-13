@@ -108,6 +108,9 @@ UNREG_SESSION_TIMEOUT = 30.0 # Hitungan direset jika tidak ada pindaian selama i
 # Sumber data utama gerbang: tetap berfungsi tanpa internet. Buat database & user-nya: python scripts/setup_local_db.py
 LOCAL_DB_URL = "postgresql://smart_gate:smartgate123@localhost:5432/smart_gate"
 SYNC_INTERVAL = 10           # Interval sinkronisasi database lokal <-> Supabase (detik)
+BACKUP_DIR = "backups/db"    # Folder backup pg_dump harian (scripts/backup_db.py; relatif ke folder proyek atau path absolut)
+BACKUP_KEEP_DAYS = 14        # Backup lebih lama dari ini dihapus saat backup baru berhasil (0 = simpan selamanya)
+PG_BIN_DIR = ""              # Folder pg_dump/pg_restore jika tidak ada di PATH (kosong = cari di PATH)
 
 # ── Halaman HMI (status gerbang real-time) ─────────
 # Dibaca dashboard lewat GET /api/system/status (API lokal Mini PC)

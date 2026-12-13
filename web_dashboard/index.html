@@ -3952,14 +3952,17 @@ body.role-limited .hmi-hit{display:none}
     await loadLogs();
     await loadVehicles();
   }
-  function setLive(on) {
+  // remember = true hanya saat pengguna menggeser tombol Live sendiri. Penghentian otomatis
+  // (halaman login, logout, sesi habis) tidak boleh menimpa pilihan pengguna, agar Live
+  // langsung aktif lagi setelah login berikutnya.
+  function setLive(on, remember) {
     clearInterval(liveTimer); liveTimer = null;
     if (on) liveTimer = setInterval(liveTick, 3000);
     var toggle = $('#live-toggle');
     if (toggle) toggle.checked = on;
     var chip = $('#live-chip');
     if (chip) chip.classList.toggle('live-on', on);
-    try { localStorage.setItem('spg_live', on ? '1' : '0'); } catch (e) { }
+    if (remember) { try { localStorage.setItem('spg_live_pref', on ? '1' : '0'); } catch (e) { } }
   }
 
   /* =========================================================
@@ -4318,7 +4321,7 @@ body.role-limited .hmi-hit{display:none}
         setAuth({ email: user.email, name: user.name, role: normRole(user.role), token: user.token }, $('#remember').checked);
         $('#login-pass').value = '';
         var live = true;
-        try { live = localStorage.getItem('spg_live') !== '0'; } catch (e) { }
+        try { live = localStorage.getItem('spg_live_pref') !== '0'; } catch (e) { }
         setLive(live);
         loadLogs();
         loadVehicles();
@@ -4360,7 +4363,7 @@ body.role-limited .hmi-hit{display:none}
 
     // Live toggle
     $('#live-toggle').addEventListener('change', function () {
-      setLive(this.checked);
+      setLive(this.checked, true);
       toast(this.checked ? 'Sinkronisasi real-time aktif.' : 'Sinkronisasi real-time dihentikan.', 'info');
     });
 
@@ -4762,7 +4765,7 @@ body.role-limited .hmi-hit{display:none}
     router();
     if (currentUser()) {
       var live = true;
-      try { live = localStorage.getItem('spg_live') !== '0'; } catch (e) { }
+      try { live = localStorage.getItem('spg_live_pref') !== '0'; } catch (e) { }
       setLive(live);
       loadLogs();
       loadVehicles();

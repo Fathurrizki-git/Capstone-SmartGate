@@ -1,0 +1,12 @@
+# Jadwal backup: tiap hari 02:00. Persistent=true -> jika Mini PC mati saat 02:00,
+# backup dijalankan segera setelah menyala. Cek jadwal: systemctl list-timers smartgate-backup
+[Unit]
+Description=Jadwal backup harian database lokal Smart Gate
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
