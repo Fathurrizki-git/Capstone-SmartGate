@@ -111,7 +111,7 @@ class SmartParkingExitGate:
             " GERBANG KELUAR FT  ",
             "  UNTIRTA CILEGON   ",
             "SISTEM DUAL-AUTH OK ",
-            "PALANG TERTUTUP (0*)"
+            "  PALANG TERTUTUP   "
         )
         self.hw.close_gate()
         time.sleep(1.5)

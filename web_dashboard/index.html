@@ -2757,7 +2757,7 @@ body.role-limited .hmi-hit{display:none}
     hmiLed('hmi-led-gate', !has ? '' : open ? 'ok' : 'bad');
     var bz = s.buzzer || {};
     $('#hmi-strobe').classList.toggle('on', has && (open || !!bz.on || (sim && hmiSim.buzz)));   // Buzzer + lampu strobo menyala (palang terbuka / latch HMI)
-    hmiTag('hmi-arm-txt', !has ? '-' : (open ? 'Terbuka' : 'Tertutup') + (gate.angle == null ? '' : ' ' + gate.angle + '°'),
+    hmiTag('hmi-arm-txt', !has ? '-' : (open ? 'Terbuka' : 'Tertutup'),
       !has ? '' : open ? 'ok' : 'bad');
 
     // LCD 20x4 (spasi diganti NBSP agar posisi teks sama dengan LCD fisik)
@@ -2985,7 +2985,7 @@ body.role-limited .hmi-hit{display:none}
     var sim = hmiSim.on, s = (sim ? hmiSim.state : hmi.state) || {}, on = sim || hmi.online, gate = s.gate || {};
     var open = hmiGateIsOpen(gate);
     $('#hmi-gate-sub').textContent = (sim ? 'Mode simulasi' : on ? 'Mini PC online' : 'Mini PC offline') +
-      ' · Palang ' + (open ? 'terbuka' : 'tertutup') + (gate.angle == null ? '' : ' ' + gate.angle + '°');
+      ' · Palang ' + (open ? 'terbuka' : 'tertutup');
     $('#hmi-gate-open').disabled = !on || open || (sim && hmiSim.busy);
     // Buzzer latching: label & aksi mengikuti status buzzer dari Mini PC (s.buzzer.latched)
     var latched = !!(s.buzzer && s.buzzer.latched);
