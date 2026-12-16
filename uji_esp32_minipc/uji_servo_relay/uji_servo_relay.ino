@@ -35,8 +35,8 @@
 #define PIN_SERVO 13
 #define PIN_RELAY 26
 
-const int      SERVO_CLOSE_ANGLE = 90;    // Sama dengan SERVO_CLOSE_ANGLE di config.py
-const int      SERVO_OPEN_ANGLE  = 180;   // Sama dengan SERVO_OPEN_ANGLE di config.py
+const int      SERVO_CLOSE_ANGLE = 0;    // Sama dengan SERVO_CLOSE_ANGLE di config.py
+const int      SERVO_OPEN_ANGLE  = 79;   // Sama dengan SERVO_OPEN_ANGLE di config.py
 const uint16_t SERVO_MIN_US      = 500;   // Sama dengan firmware gerbang
 const uint16_t SERVO_MAX_US      = 2500;
 
