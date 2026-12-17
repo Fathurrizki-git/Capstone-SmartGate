@@ -38,8 +38,7 @@ import cv2
 import config
 from smart_gate.vision.camera import CameraStream
 from smart_gate.hardware.hardware import HardwareManager
-from smart_gate.vision.plate_recognizer import draw_results
-from smart_gate.vision.local_alpr import create_alpr
+from smart_gate.vision.local_alpr import create_alpr, draw_results
 from smart_gate.database.gate_database import GateDatabase
 from smart_gate.database.local_db import normalize_plate
 from smart_gate.web.stream_server import VideoStreamServer
@@ -60,9 +59,9 @@ class SmartParkingExitGate:
         # 1. Inisialisasi Perangkat Keras
         self.hw = HardwareManager()
 
-        # 2. Inisialisasi Database Lokal & AI API
+        # 2. Inisialisasi Database Lokal & ALPR
         self.db = GateDatabase()
-        self.api = create_alpr()   # config.ALPR_ENGINE: LOCAL (ONNX di Mini PC) / CLOUD (Plate Recognizer)
+        self.alpr = create_alpr()   # ALPR lokal (ONNX di Mini PC)
 
         # Status gerbang untuk halaman HMI (API lokal /api/system/status)
         self.status = SystemStatus(self.hw, self.db)
@@ -601,6 +600,7 @@ class SmartParkingExitGate:
             self._rescan_pending = False
             self._reset_unreg_session()
             self.status.set_stage("STANDBY")
+            self.status.end_sequence()
             self.hw.lcd.display_standby()
         return mode
 
@@ -648,12 +648,17 @@ class SmartParkingExitGate:
                             method="ALPR", custom_info=info)
 
     def process_dual_verification(self, initial_rfid: str = None, frame=None, rescan: bool = False):
-        """Jalankan verifikasi ganda sambil memperbarui tahap proses untuk halaman HMI."""
+        """Jalankan verifikasi ganda sambil memperbarui tahap proses untuk halaman HMI.
+        Waktu keseluruhan dihitung dari sini sampai gerbang siaga lagi; pindai ulang melanjutkan hitungan yang sama."""
+        if not rescan:
+            self.status.start_sequence()
         self.status.set_stage("RESCAN" if rescan else "CAPTURE")
         try:
             self._process_dual_verification(initial_rfid=initial_rfid, frame=frame, rescan=rescan)
         finally:
             self.status.set_stage("RESCAN" if self._rescan_pending else "STANDBY")
+            if not self._rescan_pending:
+                self.status.end_sequence()
 
     def _process_dual_verification(self, initial_rfid: str = None, frame = None, rescan: bool = False):
         """
@@ -669,7 +674,7 @@ class SmartParkingExitGate:
             self.hw.lcd.display(
                 "KENDARAAN KELUAR... ",
                 "MENGAMBIL FOTO PLAT ",
-                "MEMPROSES OCR API...",
+                "MEMBACA PLAT NOMOR..",
                 "MOHON TUNGGU...     "
             )
 
@@ -692,14 +697,16 @@ class SmartParkingExitGate:
         if config.SAVE_RESULTS:
             cv2.imwrite(os.path.join(config.OUTPUT_DIR, "latest_capture.jpg"), frame)
 
-        api_res = self.api.recognize(frame)
-        if not api_res.get("success"):
-            err_msg = api_res.get("error") or "Koneksi ke Plate Recognizer API gagal"
-            print(f"  [API ERROR] {err_msg}")
+        alpr_res = self.alpr.recognize(frame)
+        usage = alpr_res.get("usage") or {}   # kosong bila gagal -> HMI menampilkan "-"
+        self.status.set_detect_time(usage.get("local_ms"))
+        if not alpr_res.get("success"):
+            err_msg = alpr_res.get("error") or "ALPR lokal gagal"
+            print(f"  [ERROR] {err_msg}")
             self._publish_capture(frame, status="OCR_ERROR", message=str(err_msg)[:160], plate="", confidence=0.0)
             self.hw.lcd.display(
-                " GAGAL KONEKSI OCR  ",
-                "PERIKSA INTERNET    ",
+                " GAGAL MEMBACA PLAT ",
+                "SISTEM ALPR ERROR   ",
                 "TEKAN TOMBOL MANUAL ",
                 "HUBUNGI PETUGAS     "
             )
@@ -707,7 +714,7 @@ class SmartParkingExitGate:
             self.hw.lcd.display_standby()
             return
 
-        if not api_res.get("results"):
+        if not alpr_res.get("results"):
             print("  [--] Tidak ada plat nomor terdeteksi pada citra. Pastikan plat menghadap kamera & pencahayaan cukup.")
             self._publish_capture(frame, status="NO_PLATE", message="Tidak ada plat nomor terdeteksi pada citra",
                                   plate="", confidence=0.0)
@@ -721,7 +728,7 @@ class SmartParkingExitGate:
             self.hw.lcd.display_standby()
             return
 
-        best = api_res["results"][0]
+        best = alpr_res["results"][0]
         plate_text = best.get("plate_text", "")
         conf = best.get("confidence", 0.0)
 
@@ -1037,6 +1044,8 @@ class SmartParkingExitGate:
                 if rescan and self.hw.is_connected and not ir_raw:
                     print("  [PINDAI ULANG] Dibatalkan: kendaraan sudah meninggalkan Sensor IR 1.")
                     rescan = False
+                    self.status.set_stage("STANDBY")
+                    self.status.end_sequence()
 
                 if rescan and not space_triggered:
                     # Frame baru diambil di dalam proses (read_fresh) agar tidak memakai gambar yang sama
@@ -1145,7 +1154,7 @@ def main():
         print(f"[TEST] Menguji gambar: {args.image}")
         img = cv2.imread(args.image)
         if img is not None:
-            res = gate.api.recognize(img)
+            res = gate.alpr.recognize(img)
             if res.get("results"):
                 plate = res["results"][0]["plate_text"]
                 print(f"Hasil: Plat={plate}")

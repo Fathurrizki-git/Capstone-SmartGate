@@ -33,7 +33,7 @@ Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd
 - **Verifikasi Ganda (*Dual-Factor Authentication*) + *Auto-Bind* Tap Pertama:**
   Palang gerbang keluar hanya terbuka otomatis apabila **plat nomor hasil kamera ALPR** dan **UID kartu RFID yang di-tap** cocok pada baris data pemilik yang sama di tabel `registered_vehicles`. Bagi civitas yang baru mendaftar mandiri melalui portal web (`/register`) tanpa mengisi kode kartu, sistem otomatis mengikat kartu RFID kosong yang pertama kali di-tap ke plat kendaraan tersebut (**Auto-Bind**).
 - **Mesin ALPR Lokal Offline Berkecepatan Tinggi (ONNX / OpenVINO):**
-  Berjalan langsung di CPU Mini PC tanpa memerlukan PyTorch atau PaddlePaddle. Menggunakan detektor plat **YOLOv8n / YOLO26n** (`plate_det_416.onnx` / `plate_det.onnx`) yang dipadukan dengan mesin OCR **`fast-plate-ocr`** (`cct-xs-v2-global` offline) atau **PaddleOCR PP-OCRv5**, diakselerasi secara otomatis menggunakan **Intel OpenVINO** (atau **ONNX Runtime**), dilengkapi koreksi heuristik format TNKB Indonesia (`fix_plate`). Memiliki *automatic fallback* ke **Plate Recognizer Cloud API** jika model lokal tidak tersedia.
+  Berjalan langsung di CPU Mini PC tanpa memerlukan PyTorch atau PaddlePaddle. Menggunakan detektor plat **YOLOv8n / YOLO26n** (`plate_det_416.onnx` / `plate_det.onnx`) yang dipadukan dengan mesin OCR **`fast-plate-ocr`** (`cct-xs-v2-global` offline) atau **PaddleOCR PP-OCRv5**, diakselerasi secara otomatis menggunakan **Intel OpenVINO** (atau **ONNX Runtime**), dilengkapi koreksi heuristik format TNKB Indonesia (`fix_plate`). Seluruhnya berjalan offline tanpa layanan cloud; jika model gagal dimuat, gerbang tetap hidup dan bisa dibuka manual.
 - **Konfirmasi Multi-Pindaian Anti-Salah-Baca OCR (`UNREG_CONFIRM_SCANS`):**
   Jika plat terbaca belum terdaftar, sistem tidak langsung membunyikan alarm. Selama kendaraan masih berada di depan Sensor IR 1, sistem melakukan pemindaian ulang otomatis hingga plat yang sama terbaca **3 kali** (atau mencapai batas maksimal **5 pindaian** dengan suara terbanyak). Setelah dipastikan tidak terdaftar, barulah akses ditolak dan Sensor IR 1 dikunci sementara hingga kendaraan meninggalkan sensor agar tidak memicu alarm berulang.
 - **Sistem Keselamatan Palang Ganda (*Dual IR Sensor + Re-Trigger Protection*):**
@@ -53,7 +53,7 @@ Di Mini PC produksi (Ubuntu), program gerbang berjalan sebagai service **systemd
                       ┌─────────────────────────────────── MINI PC (Pusat Kontrol Python) ───────────────────────────────────┐
                       │                                                                                                      │
  Webcam USB  ──USB──► │ CameraStream (Thread Capture 1080p MJPG) ──┬─► LocalALPR (YOLO + FastPlateOCR / PP-OCRv5 ONNX)       │
-                      │                                            │     └─ Fallback: PlateRecognizerAPI (Cloud)             │
+                      │                                            │                                                         │
  RFID 13.56  ──USB──► │ HardwareManager (evdev Linux / HID Win)    └─► StreamHub (Thread Encoder JPEG Non-Blocking)          │
                       │                                                  │                                                   │
                       │ main.py (SmartParkingExitGate)                   ▼                                                   │
@@ -123,8 +123,7 @@ flowchart LR
 
 | Fitur / Operasi | Sumber / Jalur Data | Saat Internet Terputus (Offline) |
 |---|---|---|
-| **Deteksi & Baca Plat (ALPR)** | `ALPR_ENGINE = "LOCAL"` (ONNX di Mini PC) | ✅ **Tetap Berjalan Penuh** (tanpa kuota & tanpa internet) |
-| **Deteksi Plat via Cloud Fallback** | `ALPR_ENGINE = "CLOUD"` (Plate Recognizer) | ❌ Tidak tersedia (gunakan mode `LOCAL` atau buka manual) |
+| **Deteksi & Baca Plat (ALPR)** | `LocalALPR` (ONNX di Mini PC) | ✅ **Tetap Berjalan Penuh** (tanpa internet) |
 | **Verifikasi Ganda (Plat + RFID) & Auto-Bind** | PostgreSQL Lokal (`registered_vehicles`) | ✅ **Tetap Berjalan Instan** (termasuk *Auto-Bind* kartu baru) |
 | **Pencatatan Log Kendaraan & Security Alert** | PostgreSQL Lokal | ✅ **Tersimpan di Lokal** (internet tidak dibutuhkan). Jika PostgreSQL sendiri mati, log ditulis sementara ke `logs/log_gagal_db.jsonl` |
 | **Login, Monitoring & CRUD di Dashboard** | `http://<IP-Mini-PC>:5050` / domain Cloudflare Tunnel (`/api/*`) | ✅ **Tetap Berfungsi Penuh** dari jaringan lokal (akun disimpan di database lokal); akses lewat domain butuh internet di Mini PC |
@@ -246,7 +245,7 @@ Modul visi komputer berada di [`smart_gate/vision/`](smart_gate/vision/) dan ter
 - **Frame Segar untuk ALPR (`read_fresh()`):** Saat pemicu aktif, `capture_frame()` memanggil `read_fresh()` yang menunggu frame yang benar-benar ditangkap **setelah** waktu pemicu, menjamin gambar bebas dari *frame* lama di buffer. Jika pembacaan gagal 30 kali berturut-turut (kabel sempat goyang), kamera otomatis dibuka ulang.
 
 ### 2. Mesin ALPR Lokal Offline (`local_alpr.py` — `LocalALPR`)
-Saat `ALPR_ENGINE = "LOCAL"` (default), pemrosesan plat dilakukan sepenuhnya di Mini PC melalui tahapan berikut:
+Pemrosesan plat dilakukan sepenuhnya di Mini PC melalui tahapan berikut:
 
 1. **Deteksi Kotak Plat (`PlateDetector`):**
    - Melakukan *letterbox resize* (warna latar `114`) sesuai ukuran input yang tertanam di file `.onnx` (`640`, `416`, atau `320`).
@@ -276,8 +275,7 @@ Saat `ALPR_ENGINE = "LOCAL"` (default), pemrosesan plat dilakukan sepenuhnya di 
 | **`plate_det_416.onnx` (Default)** | `416 × 416` | **`~255 ms`** | **`88 / 91` (`96.7%`)** | Keseimbangan terbaik kecepatan & akurasi di Mini PC |
 | `plate_det_320.onnx` | `320 × 320` | `~185 ms` | `80 / 91` (`87.9%`) | Paling ringan, cocok bila kamera sangat dekat ke plat |
 
-### 3. Mesin ALPR Cloud Fallback (`plate_recognizer.py` — `PlateRecognizerAPI`)
-Saat `ALPR_ENGINE = "CLOUD"` atau ketika inisialisasi `LocalALPR` gagal (misalnya file `.onnx` belum disalin), fungsi pabrik `create_alpr()` otomatis memakai layanan REST API `https://api.platerecognizer.com/v1/plate-reader/` (region `["id"]`, kompresi JPEG `JPEG_QUALITY = 85`, batas resolusi `MAX_IMAGE_SIZE = 1920×1080`) dengan struktur keluaran dictionary yang identik sehingga logika `main.py` tetap berjalan transparan.
+> **Jika model gagal dimuat** (file `.onnx` belum disalin atau `onnxruntime` belum terpasang), `create_alpr()` mencetak `[ERROR]` dan `main.py` tetap berjalan tanpa pembacaan plat: push button, buka palang dari dashboard, dan proteksi IR 2 tetap berfungsi. Perbaiki modelnya lalu jalankan ulang `main.py`.
 
 ---
 
@@ -288,7 +286,7 @@ Saat `ALPR_ENGINE = "CLOUD"` atau ketika inisialisasi `LocalALPR` gagal (misalny
 ```mermaid
 flowchart TD
     A["🚗 Kendaraan Mendekati Gerbang Keluar"] --> B["🔴 Pemicu Aktif: Sensor IR 1 (GPIO32) / Tombol SPASI / Tap RFID Duluan"]
-    B --> C["📸 Ambil Frame Segar (read_fresh) & Jalankan ALPR (Lokal ONNX / Cloud)"]
+    B --> C["📸 Ambil Frame Segar (read_fresh) & Jalankan ALPR Lokal (ONNX)"]
 
     C -->|Tidak Ada Plat / Error OCR| C1["⚠️ LCD: PLAT TIDAK TERBACA / GAGAL OCR → Kembali Standby"]
     C -->|Plat Terbaca| D["🔍 Cek Plat di PostgreSQL Lokal (lookup_vehicle)"]
@@ -438,8 +436,7 @@ main/
 │   │   └── esp32_link.py             #     ESP32Link (Auto-detect USB VID, serial reader thread, PING/PONG, reconnect)
 │   ├── vision/                       #   Akuisisi citra & mesin pengenalan plat nomor
 │   │   ├── camera.py                 #     CameraStream (Thread capture 1080p MJPG) & CLI pendeteksi webcam
-│   │   ├── local_alpr.py             #     ALPR Offline ONNX/OpenVINO (YOLOv8/26 + FastPlateOCR/PP-OCRv5 + fix_plate)
-│   │   └── plate_recognizer.py       #     Klien REST Plate Recognizer Cloud API & fungsi anotasi draw_results()
+│   │   └── local_alpr.py             #     ALPR Offline ONNX/OpenVINO (YOLOv8/26 + FastPlateOCR/PP-OCRv5 + fix_plate) & draw_results()
 │   ├── database/                     #   Database PostgreSQL lokal
 │   │   ├── gate_database.py          #     Fasad GateDatabase (lookup, verify_dual_auth, auto-bind, log, antrean gate)
 │   │   ├── local_db.py               #     LocalDB (psycopg3 ConnectionPool, login, sesi, auto security_alerts)
@@ -491,7 +488,6 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
 ### 1. Mesin ALPR & Pembaca Teks OCR
 | Parameter | Nilai Default | Penjelasan |
 |---|---|---|
-| `ALPR_ENGINE` | `"LOCAL"` | `"LOCAL"` = inferensi ONNX offline di Mini PC; `"CLOUD"` = Plate Recognizer REST API (otomatis menjadi cadangan jika `LOCAL` gagal dimuat) |
 | `ALPR_MODEL_DIR` | `"alpr_model/weightsnew"` | Direktori tempat menyimpan model detektor YOLO dan/atau PP-OCRv5 (relatif ke root proyek) |
 | `ALPR_DET_FILE` | `"plate_det_416.onnx"` | Nama file model detektor plat YOLO (`"plate_det.onnx"` 640px, `"plate_det_416.onnx"` 416px, atau `"plate_det_320.onnx"` 320px) |
 | `ALPR_DET_CONF` | `0.5` | Ambang batas *confidence* minimum deteksi kotak plat nomor (`0.0` – `1.0`) |
@@ -500,8 +496,6 @@ Seluruh perilaku perangkat lunak dapat disesuaikan melalui [`config.py`](config.
 | `FPO_MODEL` | `"cct-xs-v2-global-model"` | Nama model hub `fast-plate-ocr` yang dipakai apabila `FPO_MODEL_DIR` dikosongkan |
 | `FPO_MODEL_DIR` | `"alpr_model/fastplate"` | Direktori lokal berisi tepat satu `.onnx` + `plate_config.yaml` agar `fast-plate-ocr` berjalan 100% offline |
 | `FPO_MAIN_LINE` | `False` | Jika `True`, jalankan pemotong baris tanggal pajak (`crop_main_line`) sebelum masuk ke `fast-plate-ocr` |
-| `API_TOKEN` | `"YOUR_API_TOKEN"` | Token autentikasi Plate Recognizer Cloud API (hanya terpakai jika `ALPR_ENGINE = "CLOUD"` atau fallback) |
-| `API_URL` / `API_REGIONS` / `API_TIMEOUT` | Endpoint standar / `["id"]` / `8` | URL endpoint, filter kode negara Indonesia, dan batas *timeout* HTTP request API cloud (detik) |
 
 ### 2. Kamera Webcam, Preview Desktop & Live Stream
 | Parameter | Nilai Default | Penjelasan |

@@ -659,6 +659,7 @@ body.modal-open{overflow:hidden}
 .hmi-flow .st.denied .n{background:var(--red)}
 /* Hasil deteksi terakhir (plat) di kanan kamera */
 .hmi-scene .hmi-plate-txt{font-family:Consolas,'Courier New',monospace;font-size:22px;font-weight:800;letter-spacing:1.5px;fill:#fff}
+.hmi-scene .hmi-ms-txt{fill:#fff;font-size:20px;font-weight:800}
 .hmi-scene .tag.ok{fill:var(--green)}
 .hmi-scene .tag.on{fill:var(--orange)}
 .hmi-scene .tag.bad{fill:#ff7a7d}
@@ -1293,6 +1294,13 @@ body.role-limited .hmi-hit{display:none}
           <text class="tag" id="hmi-res-l1" x="1094" y="126" text-anchor="middle">Belum ada kendaraan</text>
           <text class="tag-sub" id="hmi-res-l2" x="1094" y="145" text-anchor="middle"></text>
           <text class="tag-sub" id="hmi-res-l3" x="1094" y="163" text-anchor="middle"></text>
+          <!-- Waktu deteksi = baca plat (YOLO + potong citra + OCR); waktu keseluruhan = pemicu sampai gerbang siaga lagi -->
+          <rect x="1004" y="180" width="180" height="56" rx="7" fill="#111" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
+          <text class="tag-sub" x="1094" y="200" text-anchor="middle">Waktu Deteksi Plat</text>
+          <text class="hmi-ms-txt" id="hmi-ms-det" x="1094" y="225" text-anchor="middle">-</text>
+          <rect x="1004" y="246" width="180" height="56" rx="7" fill="#111" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
+          <text class="tag-sub" x="1094" y="266" text-anchor="middle">Waktu Keseluruhan</text>
+          <text class="hmi-ms-txt" id="hmi-ms-total" x="1094" y="291" text-anchor="middle">-</text>
           <text class="tag" x="910" y="354" text-anchor="end">Infrared 2</text>
           <text class="tag-sub" id="hmi-ir2-txt" x="910" y="373" text-anchor="end">-</text>
         </svg>
@@ -2797,9 +2805,16 @@ body.role-limited .hmi-hit{display:none}
     hmiText('hmi-res-l3', !r.at ? '' : 'Pukul ' + fmtHMS(new Date(r.at)) +
       (isFinite(conf) && r.confidence != null ? ' · OCR ' + Math.round(conf <= 1 ? conf * 100 : conf) + '%' : ''));
 
+    // Waktu deteksi plat (kosong bila pembacaan gagal) & waktu keseluruhan (bertambah selama sequence berjalan)
+    var tm = s.timing || {};
+    hmiText('hmi-ms-det', hmiMs(tm.det_ms));
+    hmiText('hmi-ms-total', hmiSec(tm.total_ms));
+
     if (sim) simControls();
     hmiGateModalUpdate();
   }
+  function hmiMs(v) { return v == null || !isFinite(v) ? '-' : Math.round(v) + ' ms'; }
+  function hmiSec(ms) { return ms == null || !isFinite(ms) ? '-' : (ms / 1000).toFixed(1).replace('.', ',') + ' detik'; }
   function hmiClip(text, max) { text = String(text || ''); return text.length > max ? text.slice(0, max - 1) + '…' : text; }
   function hmiTag(id, text, cls) {
     var el = $('#' + id); if (!el) return;
@@ -3052,7 +3067,7 @@ body.role-limited .hmi-hit{display:none}
   var SIM_UID = '0001234567', SIM_UID_OTHER = '0009876543';
   var SIM_PLATE = 'B 1234 SIM', SIM_PLATE_UNREG = 'B 9999 XYZ', SIM_OWNER = 'Pengguna Simulasi';
   var SIM_LCD_STANDBY = [' GERBANG KELUAR FT  ', '  UNTIRTA CILEGON   ', 'SCAN PLAT / TAP RFID', 'MOHON DEKATI PALANG '];
-  var hmiSim = { on: false, state: null, run: 0, busy: false, buzz: false };
+  var hmiSim = { on: false, state: null, run: 0, busy: false, buzz: false, t0: 0 };   // t0 = awal sequence (0 = tidak berjalan)
 
   function simNewState() {
     return {
@@ -3061,12 +3076,15 @@ body.role-limited .hmi-hit{display:none}
       sensors: { ir1: false, ir2: false, button: false },
       gate: { open: false, angle: SIM_CLOSE, open_angle: SIM_OPEN, close_angle: SIM_CLOSE },
       lcd: { cols: 20, rows: 4, lines: SIM_LCD_STANDBY.slice() },
-      last_result: {}, rfid: { detected: false, count: 0, uid: null },
+      last_result: {}, timing: { det_ms: null, total_ms: null }, rfid: { detected: false, count: 0, uid: null },
       buzzer: { on: false, latched: false },
       local_db: true
     };
   }
-  function simPaint() { if (hmiSim.on && state.route === 'hmi') paintHmi(); }
+  function simPaint() {
+    if (hmiSim.t0 && hmiSim.state) hmiSim.state.timing.total_ms = performance.now() - hmiSim.t0;
+    if (hmiSim.on && state.route === 'hmi') paintHmi();
+  }
   function simStage(stage, detail) { hmiSim.state.stage = stage; hmiSim.state.stage_detail = detail || ''; simPaint(); }
   function simLcd(a, b, c, d) { hmiSim.state.lcd.lines = [a, b, c, d]; simPaint(); }
   function simSensor(key, val) { hmiSim.state.sensors[key] = val; simPaint(); }
@@ -3146,12 +3164,15 @@ body.role-limited .hmi-hit{display:none}
       }
       var plate = kind === 'UNREGISTERED' ? SIM_PLATE_UNREG : SIM_PLATE;
       hmiSim.state.last_result = {};
+      hmiSim.state.timing = { det_ms: null, total_ms: null };
+      hmiSim.t0 = performance.now();
 
       // 1. Kendaraan memicu IR 1 -> foto & baca plat
       simSensor('ir1', true);
       simStage('CAPTURE');
-      simLcd('KENDARAAN KELUAR... ', 'MENGAMBIL FOTO PLAT ', 'MEMPROSES OCR API...', 'MOHON TUNGGU...     ');
+      simLcd('KENDARAAN KELUAR... ', 'MENGAMBIL FOTO PLAT ', 'MEMBACA PLAT NOMOR..', 'MOHON TUNGGU...     ');
       await w(1800);
+      hmiSim.state.timing.det_ms = 350;
       simResult({ status: 'DETECTED', plate: plate, confidence: 0.93, message: 'Plat terbaca' });
 
       // 2a. Plat tidak terdaftar: pindai ulang lalu ditolak (tanpa menunggu RFID)
@@ -3218,7 +3239,7 @@ body.role-limited .hmi-hit{display:none}
     } catch (err) {
       if (err.message !== 'SIM_STOP') throw err;
     } finally {
-      if (hmiSim.run === run) { hmiSim.busy = false; simPaint(); }
+      if (hmiSim.run === run) { hmiSim.busy = false; simPaint(); hmiSim.t0 = 0; }
     }
   }
 
@@ -3227,14 +3248,16 @@ body.role-limited .hmi-hit{display:none}
     hmiSim.run++;
     hmiSim.busy = false;
     hmiSim.buzz = false;
-    if (reset || !hmiSim.state) hmiSim.state = simNewState();
+    if (reset || !hmiSim.state) { hmiSim.state = simNewState(); hmiSim.t0 = 0; }
     simPaint();
+    hmiSim.t0 = 0;
   }
   function setHmiSim(onFlag) {
     hmiSim.on = onFlag;
     hmiSim.run++;
     hmiSim.busy = false;
     hmiSim.buzz = false;
+    hmiSim.t0 = 0;
     hmiSim.state = onFlag ? simNewState() : null;
     hmi.rfidCount = null;      // hitungan tap simulasi & Mini PC berbeda
     hmi.rfidUntil = 0;

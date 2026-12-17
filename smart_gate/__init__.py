@@ -2,7 +2,7 @@
 Paket program Smart Parking Exit Gate FT UNTIRTA.
 
   hardware/  Perangkat keras gerbang (ESP32: LCD, servo, buzzer, sensor IR, push button) & RFID USB
-  vision/    Kamera webcam & pengenalan plat nomor (Plate Recognizer API)
+  vision/    Kamera webcam & pengenalan plat nomor (ALPR lokal ONNX)
   database/  Database lokal PostgreSQL & verifikasi plat + RFID
   web/       Server dashboard lokal, live kamera, & API dashboard
 """

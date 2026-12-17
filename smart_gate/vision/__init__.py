@@ -1,1 +1,1 @@
-"""Kamera webcam (thread capture) & pengenalan plat nomor (Plate Recognizer API)."""
+"""Kamera webcam (thread capture) & pengenalan plat nomor (ALPR lokal ONNX)."""

@@ -5,6 +5,8 @@ Menggabungkan kondisi saat ini menjadi satu dict (snapshot):
   - Perangkat keras dibaca langsung dari HardwareManager/ESP32Link (sensor IR 1/2, tombol, palang, LCD).
   - Tahap proses (STANDBY, CAPTURE, WAIT_RFID, ...) diatur main.py lewat set_stage().
   - Hasil deteksi terakhir diatur main.py lewat set_result() (sama dengan snapshot Security Notification).
+  - Waktu deteksi plat (deteksi + OCR) diatur main.py lewat set_detect_time(); waktu keseluruhan sequence
+    (pemicu -> gerbang kembali siaga) dihitung di sini lewat start_sequence() / end_sequence().
   - Tap kartu RFID dicatat main.py lewat mark_rfid(uid) -> animasi "UID terbaca" + UID tampil sebagai status RFID di HMI
   - Kondisi database lokal dibaca dari GateDatabase.
 
@@ -54,6 +56,9 @@ class SystemStatus:
         self._stage_detail = ""
         self._stage_since = time.time()
         self._result = {}
+        self._det_ms = None
+        self._seq_start = None      # perf_counter saat sequence dimulai; None = tidak ada yang berjalan
+        self._seq_ms = None         # Lama sequence terakhir yang sudah selesai
         self._rfid_at = 0.0
         self._rfid_count = 0
         self._rfid_uid = None
@@ -72,6 +77,28 @@ class SystemStatus:
             self._result = {**self._result, **{k: v for k, v in info.items() if v is not None},
                             "at": datetime.now(timezone.utc).isoformat()}
 
+    def start_sequence(self):
+        """Mulai menghitung waktu keseluruhan satu kendaraan (waktu kendaraan sebelumnya dikosongkan)."""
+        with self._lock:
+            self._seq_start = time.perf_counter()
+            self._seq_ms = None
+            self._det_ms = None
+
+    def end_sequence(self):
+        """Sequence selesai: waktu keseluruhan berhenti. Tidak berefek jika tidak ada yang berjalan."""
+        with self._lock:
+            if self._seq_start is not None:
+                self._seq_ms = self._elapsed_ms()
+                self._seq_start = None
+
+    def _elapsed_ms(self) -> int:
+        return int((time.perf_counter() - self._seq_start) * 1000)
+
+    def set_detect_time(self, det_ms=None):
+        """Waktu baca plat terakhir (ms). None = pembacaan gagal; nilai lama sengaja ikut dikosongkan."""
+        with self._lock:
+            self._det_ms = det_ms
+
     def mark_rfid(self, uid: str = None):
         """Kartu RFID terbaca (fisik maupun simulasi). count naik tiap tap agar HMI tidak melewatkannya."""
         with self._lock:
@@ -86,6 +113,10 @@ class SystemStatus:
         with self._lock:
             stage, detail, since = self._stage, self._stage_detail, self._stage_since
             result = dict(self._result)
+            # Selama sequence berjalan, total_ms = waktu yang sudah lewat (bertambah di HMI)
+            timing = {"det_ms": self._det_ms,
+                      "total_ms": self._elapsed_ms() if self._seq_start is not None else self._seq_ms,
+                      "running": self._seq_start is not None}
             rfid_at, rfid_count, rfid_uid = self._rfid_at, self._rfid_count, self._rfid_uid
 
         return {
@@ -124,6 +155,7 @@ class SystemStatus:
             },
             "lcd": {"cols": hw.lcd.cols, "rows": hw.lcd.rows, "lines": list(hw.lcd.lines)},
             "last_result": result,
+            "timing": timing,
             "local_db": bool(getattr(self.db.local, "available", False)),
             "commands": list(HMI_COMMANDS),
             "started_at": self.started_at.isoformat(),

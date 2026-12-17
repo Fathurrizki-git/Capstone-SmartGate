@@ -19,11 +19,8 @@ Komponen:
 import sys
 
 # ── Mesin ALPR ──────────────────────────────────
-# "LOCAL" = YOLOv8n + PaddleOCR (ONNX) di Mini PC, tetap jalan offline.
-#           File model dari notebook alpr_model/new/train_yolo26n_roboflow.ipynb disalin ke ALPR_MODEL_DIR.
-#           Jika model / onnxruntime belum ada, otomatis memakai Plate Recognizer (CLOUD).
-# "CLOUD" = Plate Recognizer API (butuh internet, kuota 2.500/bulan).
-ALPR_ENGINE = "LOCAL"
+# YOLO + OCR (ONNX) di Mini PC, sepenuhnya offline.
+# File model dari notebook alpr_model/new/train_yolo26n_roboflow.ipynb disalin ke ALPR_MODEL_DIR.
 ALPR_MODEL_DIR = "alpr_model/weightsnew"       # Relatif ke root proyek: plate_det.onnx, plate_rec.onnx, plate_rec_dict.txt
 ALPR_DET_FILE = "plate_det_416.onnx"         # File detektor YOLO di ALPR_MODEL_DIR: "plate_det.onnx" (640, paling akurat),
                                              # "plate_det_416.onnx" (~2x lebih cepat di Mini PC), "plate_det_320.onnx" (tercepat, banyak plat terlewat)
@@ -31,7 +28,7 @@ ALPR_DET_CONF = 0.5                         # Ambang keyakinan deteksi plat YOLO
 ALPR_RUNTIME = "AUTO"                        # "AUTO" = OpenVINO bila terpasang (lebih cepat di CPU Intel), selain itu ONNX Runtime
                                              # "OPENVINO" / "ONNXRUNTIME" = paksa salah satu
 
-# Mesin OCR (pembaca teks plat) untuk ALPR LOCAL. Detektor plat tetap YOLO (plate_det.onnx).
+# Mesin OCR (pembaca teks plat). Detektor plat tetap YOLO (plate_det.onnx).
 # "FASTPLATE" = fast-plate-ocr (model pretrained, pip install "fast-plate-ocr[onnx]"); plate_rec.onnx tidak wajib.
 #               Jika pustaka tidak terpasang, otomatis jatuh ke PP-OCRv5 (bila plate_rec.onnx ada).
 # "PADDLE"    = PaddleOCR PP-OCRv5 rec (plate_rec.onnx + plate_rec_dict.txt di ALPR_MODEL_DIR)
@@ -41,12 +38,7 @@ FPO_MODEL_DIR = "alpr_model/fastplate"       # Mode offline: folder berisi file 
                                              # Berisi cct-xs-v2-global (salinan hub). Kosong = pakai FPO_MODEL dari hub.
 FPO_MAIN_LINE = False                        # True = buang baris tanggal (crop_main_line) sebelum OCR
 
-# ── Plate Recognizer API ────────────────────────
-API_TOKEN = "476ed9b4276c169486fc16e30891cc01f9f0e4f1"          # Token dari platerecognizer.com
-API_URL = "https://api.platerecognizer.com/v1/plate-reader/"
-API_REGIONS = ["id"]                       # Region Indonesia
-API_TIMEOUT = 8                            # Timeout request (detik)
-
+# ── Webcam ──────────────────────────────────────
 # Cek webcam yang tersambung beserta nama, resolusi & fps: python -m smart_gate.vision.camera
 CAMERA_NAME = "NYK NEMESIS"                 # Nama webcam yang dipakai (sebagian nama cukup). "" = webcam fisik pertama
 CAMERA_INDEX = 2                            # Cadangan jika paket cv2-enumerate-cameras tidak terpasang
@@ -63,8 +55,6 @@ CAMERA_FOCUS = 523                          # Fokus manual (NYK NEMESIS di Linux
                                             #   v4l2-ctl -d /dev/video0 -c focus_absolute=<nilai>
 CAMERA_POWER_LINE_HZ = 50                   # Anti-flicker lampu: 50 (listrik Indonesia), 60, 0 = mati, None = bawaan kamera
 PREVIEW_WIDTH = 960                         # Lebar jendela preview desktop (frame diperkecil agar muat di layar)
-MAX_IMAGE_SIZE = (1920, 1080)               # Batas maksimal dimensi citra sebelum dikirim ke API
-JPEG_QUALITY = 85                           # Kualitas kompresi upload citra
 
 # ── Mikrokontroler ESP32 (Sensor IR, Servo, Buzzer, LCD, Push Button) ─
 # Pemetaan pin GPIO kini berada di firmware ESP32 (firmware/smart_gate_esp32/).
@@ -98,7 +88,7 @@ GATE_MAX_WAIT = 25.0         # Batas waktu maksimal tunggu kendaraan melintas se
 # Konfirmasi plat tidak terdaftar (mengurangi salah baca OCR): plat yang tidak terdaftar dipindai ulang
 # selama kendaraan masih di Sensor IR 1. Baru ditolak (log + alarm + Security Notification) setelah plat
 # yang SAMA terbaca tidak terdaftar sebanyak UNREG_CONFIRM_SCANS kali, lalu IR 1 dikunci (tidak memindai
-# lagi) sampai kendaraan meninggalkan sensor. Setiap pindaian memakai 1 kuota Plate Recognizer.
+# lagi) sampai kendaraan meninggalkan sensor.
 UNREG_CONFIRM_SCANS = 3      # Jumlah bacaan plat sama untuk memastikan tidak terdaftar
 UNREG_MAX_SCANS = 5          # Batas total pindaian per kendaraan (hasil berbeda-beda -> ambil plat terbanyak)
 UNREG_RESCAN_DELAY = 0.3     # Jeda sebelum pindai ulang otomatis (detik)

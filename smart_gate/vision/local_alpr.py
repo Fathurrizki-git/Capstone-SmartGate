@@ -15,7 +15,7 @@ lalu disalin ke folder config.ALPR_MODEL_DIR:
     plate_rec.onnx       PaddleOCR en_PP-OCRv5_mobile_rec           (hanya wajib untuk ALPR_OCR = "PADDLE")
     plate_rec_dict.txt   daftar karakter model OCR (satu per baris) (hanya wajib untuk ALPR_OCR = "PADDLE")
 
-recognize() mengembalikan format yang SAMA dengan PlateRecognizerAPI.recognize() agar main.py tidak berubah.
+Seluruh pembacaan plat berjalan di Mini PC, tidak ada layanan cloud.
 Logika teks plat (clean / fix_plate / crop_main_line) harus sama dengan plate_utils.py di notebook.
 """
 
@@ -309,7 +309,7 @@ def _open_sessions(paths):
 
 
 class LocalALPR:
-    """Pengganti PlateRecognizerAPI yang berjalan offline di Mini PC."""
+    """Deteksi & pembacaan plat nomor offline di Mini PC."""
 
     def __init__(self, model_dir: str = None, det_conf: float = None):
         model_dir = model_dir or getattr(config, 'ALPR_MODEL_DIR', 'alpr_model/weightsnew')
@@ -353,9 +353,11 @@ class LocalALPR:
         print(f"     Model: {model_dir}")
 
     def recognize(self, image: np.ndarray) -> dict:
-        """Format keluaran sama dengan PlateRecognizerAPI.recognize(). Plat yang sesuai pola diurutkan lebih dulu."""
+        """Baca semua plat pada citra BGR -> {"results": [...], "usage": {...}, "success": bool, "error": str | None}.
+        Plat yang sesuai pola diurutkan lebih dulu.
+        usage: local_ms = waktu baca plat (deteksi YOLO + pemotongan citra + OCR)."""
         try:
-            t0 = time.time()
+            t0 = time.perf_counter()
             results = []
             for x1, y1, x2, y2, det_conf in self.detector.detect(image):
                 crop = crop_plate(image, x1, y1, x2, y2)
@@ -377,21 +379,72 @@ class LocalALPR:
                 })
             results = [r for r in results if r["plate_text"]]
             results.sort(key=lambda r: (not r["valid"], -r["confidence"] * r["region"]["score"]))
-            return {"results": results, "usage": {"local_ms": int((time.time() - t0) * 1000)},
+            return {"results": results, "usage": {"local_ms": int((time.perf_counter() - t0) * 1000)},
                     "success": True, "error": None}
         except Exception as e:
             print(f"[ERROR] ALPR lokal gagal: {e}")
             return {"results": [], "usage": {}, "success": False, "error": f"ALPR lokal gagal: {e}"}
 
 
+class AlprUnavailable:
+    """Pengganti saat model ALPR gagal dimuat: setiap pembacaan mengembalikan error, sehingga main.py tetap hidup
+    (push button, dashboard, dan proteksi IR 2 tetap berfungsi)."""
+
+    def __init__(self, reason: str):
+        self.error = f"ALPR lokal tidak bisa dimuat: {reason}"
+
+    def recognize(self, image: np.ndarray) -> dict:
+        return {"results": [], "usage": {}, "success": False, "error": self.error}
+
+
 def create_alpr():
-    """Pilih mesin ALPR sesuai config.ALPR_ENGINE ("LOCAL" / "CLOUD").
-    LOCAL yang gagal dimuat (model/onnxruntime belum ada) otomatis jatuh ke Plate Recognizer cloud."""
-    engine = str(getattr(config, 'ALPR_ENGINE', 'CLOUD')).upper()
-    if engine == 'LOCAL':
-        try:
-            return LocalALPR()
-        except Exception as e:
-            print(f"[WARN] ALPR lokal tidak bisa dimuat ({e}). Memakai Plate Recognizer cloud.")
-    from smart_gate.vision.plate_recognizer import PlateRecognizerAPI
-    return PlateRecognizerAPI()
+    """Muat ALPR lokal. Jika gagal (model/onnxruntime belum ada), gerbang tetap jalan tanpa pembacaan plat."""
+    try:
+        return LocalALPR()
+    except Exception as e:
+        print(f"[ERROR] ALPR lokal tidak bisa dimuat ({e}). Plat tidak bisa dibaca, gerbang hanya bisa dibuka manual. "
+              "Periksa folder model & onnxruntime, lalu jalankan ulang main.py.")
+        return AlprUnavailable(str(e))
+
+
+def draw_results(image: np.ndarray, results: list) -> np.ndarray:
+    """
+    Gambar bounding box dan teks plat pada gambar.
+
+    Args:
+        image: Gambar asli
+        results: Daftar "results" dari recognize()
+
+    Returns:
+        Gambar dengan anotasi
+    """
+    annotated = image.copy()
+    h_img, w_img = annotated.shape[:2]
+
+    for r in results:
+        bbox = r.get("bbox", {})
+        if not bbox:
+            continue
+
+        # Koordinat bounding box
+        x1 = int(bbox.get("xmin", 0))
+        y1 = int(bbox.get("ymin", 0))
+        x2 = int(bbox.get("xmax", 0))
+        y2 = int(bbox.get("ymax", 0))
+
+        plate_text = r.get("plate_text", "???")
+        confidence = r.get("confidence", 0.0)
+
+        # Gambar bounding box
+        cv2.rectangle(annotated, (x1, y1), (x2, y2), (0, 255, 0), 2)
+
+        # Label
+        label = f"{plate_text} ({confidence:.0%})"
+        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+        cv2.rectangle(annotated, (x1, y1 - th - 10), (x1 + tw, y1), (0, 255, 0), -1)
+        cv2.putText(
+            annotated, label, (x1, y1 - 5),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 2
+        )
+
+    return annotated

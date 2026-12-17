@@ -9,7 +9,7 @@ Menyalin semua yang dicetak main.py (print ke stdout/stderr, termasuk traceback 
 Output terminal / journalctl tetap sama seperti biasa.
 
 Level baris (sama dengan yang ditampilkan dashboard):
-  err  : [ERROR], [API ERROR], [GAGAL], traceback Python
+  err  : [ERROR], [GAGAL], traceback Python
   warn : [WARN], [SYNC WARN], [WARNING], [FAIL-SAFE], [RE-TRIGGER], [TIMEOUT], pesan lain di stderr
 
 Pesan dari library C/C++ yang menulis langsung ke file descriptor (mis. "[ WARN:0@3.0] ...
