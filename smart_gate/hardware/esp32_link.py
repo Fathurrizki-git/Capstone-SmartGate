@@ -230,6 +230,15 @@ class ESP32Link:
                 return True
         return False
 
+    def has_button_press(self) -> bool:
+        """True jika ada tekanan Push Button yang belum diproses (tidak mengambilnya)."""
+        return self._button_presses > 0
+
+    def clear_button_presses(self):
+        """Buang tekanan Push Button yang belum diproses."""
+        with self._event_lock:
+            self._button_presses = 0
+
     def close(self):
         self._stop.set()
         self._close()

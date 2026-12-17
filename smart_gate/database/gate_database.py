@@ -188,6 +188,11 @@ class GateDatabase:
         except queue.Empty:
             return None
 
+    def has_pending_open(self) -> bool:
+        """True jika ada perintah buka palang dari dashboard yang belum diproses (tidak mengambilnya)."""
+        with self.commands.mutex:
+            return any((c.get("command") or "OPEN_GATE").upper() == "OPEN_GATE" for c in self.commands.queue)
+
     # ── API Dashboard Lokal (dipakai stream_server.py) ──
     def login(self, email: str, password: str):
         user = self.local.authenticate(email, password)

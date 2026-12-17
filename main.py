@@ -218,8 +218,28 @@ class SmartParkingExitGate:
     def _show_for(self, seconds: float):
         """Tahan tampilan jendela kamera tanpa menghilangkan ketikan RFID yang masuk."""
         end = time.time() + seconds
-        while time.time() < end:
+        while time.time() < end and not self._manual_waiting():
             self._wait_key(20)
+
+    def _manual_waiting(self) -> bool:
+        """
+        True jika petugas meminta buka palang (push button / tombol M / dashboard) dan belum diproses.
+        Hanya mengintip: proses yang sedang berjalan berhenti, lalu loop utama yang membuka palang.
+        """
+        if self.hw.mode not in ("AUTO", "MANUAL"):
+            return False
+        return self.terminal_manual or self.hw.esp.has_button_press() or self.db.has_pending_open()
+
+    def _hold(self, seconds: float):
+        """Jeda (mis. menahan pesan LCD) yang langsung berakhir saat petugas meminta buka palang."""
+        end = time.time() + seconds
+        while time.time() < end and not self._manual_waiting():
+            time.sleep(0.03)
+
+    def _discard_extra_presses(self):
+        """Buang tekanan tombol berlebih selama palang terbuka agar palang tidak terbuka lagi setelah menutup."""
+        self.hw.esp.clear_button_presses()
+        self.terminal_manual = False
 
     def _fit_preview(self, frame):
         """Salinan frame yang diperkecil untuk jendela preview (frame 1080p lebih besar dari layar)."""
@@ -339,7 +359,7 @@ class SmartParkingExitGate:
             custom_info=info
         )
 
-        time.sleep(3.0)
+        self._hold(3.0)
         self.hw.lcd.display_standby()
         self.status.set_stage("STANDBY")
 
@@ -467,9 +487,10 @@ class SmartParkingExitGate:
             print(f"  [SIMULASI] Menjalankan safety timer {config.GATE_CLOSE_DELAY} detik sebelum menutup palang...")
             self.status.set_stage("CLOSING", "simulasi")
             time.sleep(config.GATE_CLOSE_DELAY)
+            self._discard_extra_presses()
             self.hw.close_gate()
             print("  [GERBANG] Palang berhasil ditutup kembali.")
-            time.sleep(1.0)
+            self._hold(1.0)
             self.hw.lcd.display_standby()
             self.status.set_stage("STANDBY")
             return
@@ -503,8 +524,9 @@ class SmartParkingExitGate:
                 print(f"  [FAIL-SAFE] Timeout {max_wait}s: Kendaraan batal melintas / sudah pergi. Menutup palang.")
             else:
                 print(f"  [FAIL-SAFE] Timeout {max_wait}s: Menutup palang demi keamanan.")
+            self._discard_extra_presses()
             self.hw.close_gate()
-            time.sleep(1.0)
+            self._hold(1.0)
             self.hw.lcd.display_standby()
             self.status.set_stage("STANDBY")
             return
@@ -570,6 +592,7 @@ class SmartParkingExitGate:
         # -----------------------------------------------------------------
         # TAHAP 4: Tutup Palang (buzzer mati otomatis setelah palang tiba di posisi tertutup)
         # -----------------------------------------------------------------
+        self._discard_extra_presses()
         self.hw.close_gate()
         print("  [GERBANG] Palang berhasil ditutup kembali.")
 
@@ -579,12 +602,14 @@ class SmartParkingExitGate:
             "  PALANG TERTUTUP   ",
             "    TERIMA KASIH    "
         )
-        time.sleep(1.5)
+        self._hold(1.5)
 
         # Tunggu sampai Sensor 1 benar-benar bebas sebelum siap menerima kendaraan baru
+        # (berhenti menunggu jika petugas meminta buka palang)
         debounce_start = time.time()
-        while self.hw.is_vehicle_at_sensor1() and (time.time() - debounce_start < 4.0):
-            time.sleep(0.2)
+        while (self.hw.is_vehicle_at_sensor1() and time.time() - debounce_start < 4.0
+               and not self._manual_waiting()):
+            time.sleep(0.05)
 
         self.hw.lcd.display_standby()
         self.status.set_stage("STANDBY")
@@ -605,7 +630,14 @@ class SmartParkingExitGate:
         return mode
 
     def _auto_cancelled(self) -> bool:
-        """True jika selektor dipindah dari AUTO saat verifikasi berjalan (verifikasi dibatalkan)."""
+        """
+        True jika verifikasi harus dibatalkan: petugas meminta buka palang (dibuka loop utama segera
+        setelah ini) atau selektor dipindah dari AUTO.
+        """
+        if self._manual_waiting():
+            print("  [MANUAL] Verifikasi dibatalkan: petugas meminta buka palang.")
+            self._publish_capture(status="CANCELLED", message="Verifikasi dibatalkan, palang dibuka manual oleh petugas")
+            return True
         mode = self.hw.mode
         if mode == "AUTO":
             return False
@@ -689,13 +721,16 @@ class SmartParkingExitGate:
                 "TEKAN TOMBOL MANUAL ",
                 "HUBUNGI PETUGAS     "
             )
-            time.sleep(2.0)
+            self._hold(2.0)
             self.hw.lcd.display_standby()
             return
 
         # Simpan snapshot mentah untuk memudahkan pengecekan hasil pemotretan
         if config.SAVE_RESULTS:
             cv2.imwrite(os.path.join(config.OUTPUT_DIR, "latest_capture.jpg"), frame)
+
+        if self._auto_cancelled():
+            return
 
         alpr_res = self.alpr.recognize(frame)
         usage = alpr_res.get("usage") or {}   # kosong bila gagal -> HMI menampilkan "-"
@@ -710,7 +745,7 @@ class SmartParkingExitGate:
                 "TEKAN TOMBOL MANUAL ",
                 "HUBUNGI PETUGAS     "
             )
-            time.sleep(2.0)
+            self._hold(2.0)
             self.hw.lcd.display_standby()
             return
 
@@ -724,7 +759,7 @@ class SmartParkingExitGate:
                 "ATAU TEKAN TOMBOL   ",
                 "MANUAL OLEH PETUGAS "
             )
-            time.sleep(2.0)
+            self._hold(2.0)
             self.hw.lcd.display_standby()
             return
 
@@ -781,7 +816,9 @@ class SmartParkingExitGate:
                     f"PINDAI ULANG {count}/{need}",
                     "MOHON TETAP DITEMPAT"
                 )
-                time.sleep(getattr(config, 'UNREG_RESCAN_DELAY', 0.3))
+                self._hold(getattr(config, 'UNREG_RESCAN_DELAY', 0.3))
+                if self._auto_cancelled():
+                    return
                 self._rescan_pending = True  # loop utama langsung memindai lagi tanpa menunggu pemicu
                 return
 
@@ -867,10 +904,9 @@ class SmartParkingExitGate:
                         print(f"  [SIMULASI PC \u2705] Tap RFID disimulasikan via Terminal/Kamera: {rfid_uid}")
                         self.status.mark_rfid(rfid_uid)
                         break
-                    elif k == ord('m') or k == ord('M') or self.terminal_manual:
-                        self.terminal_manual = False
-                        self.handle_manual_override()
-                        return
+                    elif k == ord('m') or k == ord('M'):
+                        self.terminal_manual = True  # Diproses _auto_cancelled() di awal putaran berikutnya
+                        continue
                     elif k == ord('q') or k == ord('Q') or k == 27 or self.terminal_quit:
                         return
 
@@ -888,12 +924,6 @@ class SmartParkingExitGate:
                     self.status.mark_rfid(rfid_uid)
                     break
 
-                # Cek jika tombol manual ditekan petugas selama menunggu
-                if self.hw.is_button_pressed() or self.terminal_manual:
-                    self.terminal_manual = False
-                    self.handle_manual_override()
-                    return
-
                 # Cek jika kartu RFID di-tap fisik
                 rfid_uid = self.hw.get_scanned_rfid()
                 if rfid_uid:
@@ -902,7 +932,7 @@ class SmartParkingExitGate:
                     break
 
                 if rf_frame is None:
-                    time.sleep(0.2)
+                    self._hold(0.2)
 
         if not rfid_uid:
             print("  [TIMEOUT] Batas waktu tap RFID habis.")
@@ -915,7 +945,7 @@ class SmartParkingExitGate:
                 "TEKAN TOMBOL MANUAL "
             )
             self.hw.buzzer_alert()
-            time.sleep(2.5)
+            self._hold(2.5)
             self.hw.lcd.display_standby()
             return
 
@@ -927,7 +957,7 @@ class SmartParkingExitGate:
             f"RFID: {rfid_uid[:14]}",
             "MOHON TUNGGU..."
         )
-        time.sleep(0.5)
+        self._hold(0.5)
         if self._auto_cancelled():
             return
 
@@ -1046,6 +1076,16 @@ class SmartParkingExitGate:
                     rescan = False
                     self.status.set_stage("STANDBY")
                     self.status.end_sequence()
+
+                # Permintaan buka palang didahulukan: jangan mulai membaca plat, langsung ke langkah 4 / 7
+                if self._manual_waiting():
+                    ir_triggered = space_triggered = False
+                    self.terminal_trigger = False
+                    self.remote_trigger = None
+                    if rescan:
+                        rescan = False
+                        self.status.set_stage("STANDBY")
+                        self.status.end_sequence()
 
                 if rescan and not space_triggered:
                     # Frame baru diambil di dalam proses (read_fresh) agar tidak memakai gambar yang sama
