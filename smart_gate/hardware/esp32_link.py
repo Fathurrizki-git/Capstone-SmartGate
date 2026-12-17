@@ -23,11 +23,14 @@ Pesan ESP32 -> Mini PC:
   PONG, ERR:<pesan>
   ERR:BTN_FAULT              -> push button (NO) ditekan terus / nyangkut / korsleting; EVT:BTN:1 ditahan
   EVT:BTN_OK                 -> push button kembali normal setelah BTN_FAULT
+  LOG,<nama>,<nilai>         -> data pengukuran skripsi (firmware LOG_AKTIF 1), disimpan ke LOG_DATA_FILE
 """
 
+import os
 import time
 import threading
 import config
+from smart_gate import PROJECT_ROOT
 
 try:
     import serial
@@ -43,6 +46,9 @@ KNOWN_USB_VIDS = {
     0x0403: "FTDI",
     0x303A: "Espressif USB",
 }
+
+# Data pengukuran skripsi dari firmware (baris LOG,...), dibuka di Excel lewat Data > From Text/CSV
+LOG_DATA_FILE = os.path.join(PROJECT_ROOT, "logs", "data_skripsi.csv")
 
 # Kode mode selektor MAN-OFF-AUTO dari firmware (ERROR = kedua kontak tertutup bersamaan)
 GATE_MODES = {"0": "OFF", "1": "AUTO", "2": "MANUAL", "3": "ERROR"}
@@ -145,6 +151,9 @@ class ESP32Link:
                     self.send("PING")
                     last_ping = now
                 raw = self.ser.readline()
+                # Baris LOG yang terpotong timeout baca disambung dulu agar angkanya tidak tersimpan separuh
+                if raw and not raw.endswith(b"\n") and b"LOG,".startswith(raw[:4]):
+                    raw += self.ser.readline()
                 if raw:
                     timed_out_logged = False
                     self._handle_line(raw.decode('ascii', errors='ignore').strip())
@@ -209,6 +218,24 @@ class ESP32Link:
             print("[WARN] Push button ditekan terus > 5 dtk (nyangkut / korsleting ke GND)")
         elif line.startswith("ERR"):
             print(f"[WARN] ESP32 melaporkan: {line}")
+        elif line.startswith("LOG,"):
+            self._save_log(line)
+
+    def _save_log(self, line: str):
+        """Simpan satu baris LOG,<nama>,<nilai> dari firmware ke LOG_DATA_FILE beserta jam Mini PC."""
+        parts = line.split(",")
+        if len(parts) != 3 or not parts[2].isdigit():
+            return
+        now = time.time()
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)) + f".{int(now * 1000) % 1000:03d}"
+        try:
+            os.makedirs(os.path.dirname(LOG_DATA_FILE), exist_ok=True)
+            with open(LOG_DATA_FILE, "a", encoding="utf-8") as f:
+                if f.tell() == 0:
+                    f.write("waktu,nama,nilai\n")
+                f.write(f"{stamp},{parts[1]},{parts[2]}\n")
+        except OSError as e:
+            print(f"[WARN] Data pengukuran gagal disimpan ke {LOG_DATA_FILE}: {e}")
 
     def send(self, command: str) -> bool:
         """Kirim satu baris perintah ke ESP32."""

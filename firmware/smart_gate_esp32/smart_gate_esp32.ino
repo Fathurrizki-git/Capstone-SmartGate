@@ -40,6 +40,7 @@
  *                      EVT:IR1:<0|1> | EVT:IR2:<0|1> | EVT:BTN:<0|1> | ERR:<pesan>
  *                      ERR:BTN_FAULT (tombol ditekan > BUTTON_FAULT_MS / nyangkut / korsleting)
  *                      EVT:BTN_OK    (tombol kembali normal setelah BTN_FAULT)
+ *                      LOG,<nama>,<nilai> (data pengukuran skripsi, hanya jika LOG_AKTIF 1; tidak memengaruhi gerbang)
  */
 
 #include <Arduino.h>
@@ -81,6 +82,27 @@ const bool     RELAY_ACTIVE_LOW   = true;    // true = modul relay Active LOW (H
 const uint8_t  RELAY_ON           = RELAY_ACTIVE_LOW ? LOW  : HIGH;
 const uint8_t  RELAY_OFF          = RELAY_ACTIVE_LOW ? HIGH : LOW;
 
+// ── Log Pengukuran Skripsi ───────────────────────
+// 1 = kirim baris "LOG,<nama>,<nilai>", 0 = semua log tidak ikut dikompilasi.
+// Waktu akhir selalu disimpan dulu, Serial.printf baru dijalankan setelahnya.
+#define LOG_AKTIF 1
+
+#if LOG_AKTIF
+const uint32_t log_BATAS_MANUAL_MS = 3000;  // Perintah buka <= 3 dtk setelah tombol ditekan = buka manual
+uint32_t log_tPerintah    = 0;      // micros() saat satu baris perintah selesai dibaca
+uint32_t log_tIr1         = 0;      // micros() saat pin IR 1 mulai terbaca LOW
+uint32_t log_tIr2         = 0;      // micros() saat pin IR 2 mulai terbaca LOW
+uint32_t log_tTolak       = 0;      // micros() saat perintah ALERT selesai dibaca
+uint32_t log_tIr2Bebas    = 0;      // millis() saat pin IR 2 kembali bebas
+uint32_t log_tTombol      = 0;      // millis() saat EVT:BTN:1 dikirim
+bool     log_tungguTolak  = false;  // ALERT diterima, relay belum aktif
+bool     log_adaIr2Bebas  = false;  // IR 2 sudah bebas kembali sejak palang dibuka
+bool     log_tombolBaru   = false;  // Tombol ditekan saat palang tertutup, belum ada perintah buka
+bool     log_palangBuka   = false;  // Perintah servo terakhir > 0 derajat
+bool     log_ir1Lalu      = false;
+bool     log_ir2Lalu      = false;
+#endif
+
 // ── Input dengan Debounce ────────────────────────
 struct DebouncedInput {
   uint8_t  pin;
@@ -107,6 +129,10 @@ bool updateInput(DebouncedInput &in) {
   if (raw != in.lastRaw) {
     in.lastRaw = raw;
     in.changedAt = now;
+#if LOG_AKTIF
+    if (raw && &in == &irBefore) log_tIr1 = micros();
+    if (raw && &in == &irAfter)  log_tIr2 = micros();
+#endif
   }
   if (raw != in.stable && now - in.changedAt >= in.debounceMs) {
     in.stable = raw;
@@ -125,6 +151,12 @@ void updateButton() {
       buttonPressedAt = millis();
       // Tekanan normal dikirim seketika setelah debounce, tidak menunggu BUTTON_FAULT_MS
       if (!buttonFault) Serial.println("EVT:BTN:1");
+#if LOG_AKTIF
+      if (!buttonFault && !log_palangBuka) {
+        log_tombolBaru = true;
+        log_tTombol = millis();
+      }
+#endif
     } else if (buttonFault) {
       buttonFault = false;
       Serial.println("EVT:BTN_OK");
@@ -180,11 +212,17 @@ struct BuzzerPattern {
 void setBuzzerContinuous(bool on) {
   buzzer = {0, 0, 0, false, 0};
   digitalWrite(PIN_RELAY, on ? RELAY_ON : RELAY_OFF);
+#if LOG_AKTIF
+  log_tungguTolak = false;  // Alarm tolak digantikan perintah lain sebelum relay sempat aktif
+#endif
 }
 
 void startBuzzer(uint16_t onMs, uint16_t offMs, uint8_t count) {
   digitalWrite(PIN_RELAY, RELAY_OFF);
   buzzer = {onMs, offMs, count, false, millis()};
+#if LOG_AKTIF
+  log_tungguTolak = false;
+#endif
 }
 
 void updateBuzzer() {
@@ -201,6 +239,13 @@ void updateBuzzer() {
     digitalWrite(PIN_RELAY, RELAY_ON);
     buzzer.on = true;
     buzzer.nextAt = now + buzzer.onMs;
+#if LOG_AKTIF
+    if (log_tungguTolak) {
+      uint32_t log_tAkhir = micros();
+      log_tungguTolak = false;
+      Serial.printf("LOG,TOLAK,%lu\n", (unsigned long)(log_tAkhir - log_tTolak));
+    }
+#endif
   }
 }
 
@@ -341,6 +386,43 @@ void sendStatus() {
   Serial.printf("ST:%d:%d:%d:%d\n", irBefore.stable, irAfter.stable, button.stable, gateMode);
 }
 
+#if LOG_AKTIF
+// Dipanggil setelah servo diperintah; waktu akhir sudah disimpan pemanggil
+void log_servo(int log_sudut, uint32_t log_akhirUs, uint32_t log_akhirMs) {
+  if (log_sudut > 0) {
+    Serial.printf("LOG,RESP_BUKA,%lu\n", (unsigned long)(log_akhirUs - log_tPerintah));
+    if (log_tombolBaru && log_akhirMs - log_tTombol <= log_BATAS_MANUAL_MS) Serial.println("LOG,MANUAL,1");
+    log_tombolBaru = false;
+    if (!log_palangBuka) log_adaIr2Bebas = false;
+    log_palangBuka = true;
+  } else {
+    if (log_palangBuka && log_adaIr2Bebas) {
+      Serial.printf("LOG,JEDA_TUTUP,%lu\n", (unsigned long)(log_akhirMs - log_tIr2Bebas));
+    }
+    log_adaIr2Bebas = false;
+    log_palangBuka = false;
+  }
+}
+
+// Dipanggil di loop() tepat setelah EVT:IR1 / EVT:IR2 dikirim
+void log_sensor() {
+  uint32_t log_tAkhir = micros();
+  if (irBefore.stable != log_ir1Lalu) {
+    log_ir1Lalu = irBefore.stable;
+    Serial.printf("LOG,IR1,%d\n", log_ir1Lalu);
+    if (log_ir1Lalu) Serial.printf("LOG,RESP_DETEKSI,%lu\n", (unsigned long)(log_tAkhir - log_tIr1));
+  }
+  if (irAfter.stable != log_ir2Lalu) {
+    log_ir2Lalu = irAfter.stable;
+    log_adaIr2Bebas = log_palangBuka && !log_ir2Lalu;
+    if (log_adaIr2Bebas) log_tIr2Bebas = irAfter.changedAt;
+    Serial.printf("LOG,IR2,%d\n", log_ir2Lalu);
+    // Keputusan menahan palang ada di Mini PC: yang diukur sampai EVT:IR2:1 selesai dikirim
+    if (log_ir2Lalu && log_palangBuka) Serial.printf("LOG,RESP_AMAN,%lu\n", (unsigned long)(log_tAkhir - log_tIr2));
+  }
+}
+#endif
+
 void handleCommand(String cmd) {
   cmd.trim();
   if (cmd.length() == 0) return;
@@ -349,6 +431,11 @@ void handleCommand(String cmd) {
     Serial.println("PONG");
   } else if (cmd.startsWith("SERVO:")) {
     moveServo(cmd.substring(6).toInt());
+#if LOG_AKTIF
+    uint32_t log_akhirUs = micros();
+    uint32_t log_akhirMs = millis();
+    log_servo(cmd.substring(6).toInt(), log_akhirUs, log_akhirMs);
+#endif
   } else if (cmd.startsWith("BEEP:")) {
     int sep = cmd.indexOf(':', 5);
     uint16_t onMs = cmd.substring(5, sep < 0 ? cmd.length() : sep).toInt();
@@ -356,6 +443,10 @@ void handleCommand(String cmd) {
     startBuzzer(onMs, BEEP_GAP_MS, count < 1 ? 1 : count);
   } else if (cmd.startsWith("ALERT:")) {
     startBuzzer(cmd.substring(6).toInt(), 0, 1);
+#if LOG_AKTIF
+    log_tTolak = log_tPerintah;
+    log_tungguTolak = true;
+#endif
   } else if (cmd == "BUZZ:ON") {
     setBuzzerContinuous(true);
   } else if (cmd == "BUZZ:OFF") {
@@ -382,6 +473,9 @@ void readSerial() {
       reinitLcd();
     }
     if (c == '\n') {
+#if LOG_AKTIF
+      log_tPerintah = micros();
+#endif
       handleCommand(rxBuffer);
       rxBuffer = "";
     } else if (c != '\r') {
@@ -441,6 +535,10 @@ void setup() {
   irAfter.stable  = irAfter.lastRaw  = readActive(irAfter);
   button.stable   = button.lastRaw   = readActive(button);
   gateMode        = modeLastRaw      = readMode();
+#if LOG_AKTIF
+  log_ir1Lalu = irBefore.stable;
+  log_ir2Lalu = irAfter.stable;
+#endif
   // Tombol sudah terbaca ditekan saat boot: tidak dikirim sebagai EVT:BTN:1 (bukan transisi).
   // Jika terus ditekan, BTN_FAULT terpicu setelah BUTTON_FAULT_MS; tekanan pertama
   // baru diterima setelah tombol terbaca lepas.
@@ -456,6 +554,9 @@ void loop() {
 
   if (updateInput(irBefore)) Serial.printf("EVT:IR1:%d\n", irBefore.stable);
   if (updateInput(irAfter))  Serial.printf("EVT:IR2:%d\n", irAfter.stable);
+#if LOG_AKTIF
+  log_sensor();
+#endif
   updateButton();
   updateMode();
 
