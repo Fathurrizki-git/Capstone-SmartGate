@@ -452,6 +452,14 @@ body.role-limited .admin-only{display:none!important}
 .table tbody tr:hover{background:rgba(255,255,255,.035)}
 .table tbody tr.new{animation:flash 1.6s ease}
 @keyframes flash{0%{background:rgba(0,117,255,.35)}100%{background:transparent}}
+/* Tabel lebar kolom tetap (Vehicle Log, Dashboard, Registered Vehicles): lebar diatur <colgroup>,
+   nama/kategori/status turun ke baris berikutnya (td.wrap); teks lain yang terlalu panjang dipotong "..."
+   dengan teks lengkap di tooltip (title) */
+.table.fixed{table-layout:fixed;min-width:1000px}
+.table.fixed th,.table.fixed td{overflow:hidden;text-overflow:ellipsis}
+.table.fixed td .plate{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+.table.fixed .conf{min-width:0}
+.table.fixed td.wrap{white-space:normal}
 .table .empty td{text-align:center;color:var(--graygray-400);padding:40px 12px;cursor:default}
 .plate{display:inline-block;padding:3px 8px;border-radius:6px;background:#0d0d0d;border:1px solid #444;font-weight:700;letter-spacing:1px;font-size:13px}
 .conf{display:flex;flex-direction:column;gap:6px;min-width:130px}
@@ -885,7 +893,8 @@ body.role-limited .hmi-hit{display:none}
             <a href="/vehicle-log" data-route="vehicle-log" class="btn btn-ghost">Lihat semua</a>
           </div>
           <div class="table-wrap">
-            <table class="table">
+            <table class="table fixed">
+              <colgroup><col style="width:5%"><col style="width:10%"><col style="width:9%"><col style="width:20%"><col style="width:14%"><col style="width:12%"><col style="width:18%"><col style="width:12%"></colgroup>
               <thead><tr><th>NO</th><th>DATE</th><th>TIME</th><th>NAME</th><th>LICENSE PLATE</th><th>UID RFID</th><th>CATEGORY</th><th>CONFIDENCE</th></tr></thead>
               <tbody id="dash-log"></tbody>
             </table>
@@ -969,7 +978,8 @@ body.role-limited .hmi-hit{display:none}
           <button type="button" class="btn btn-ghost" id="vl-reset">Reset</button>
         </div>
         <div class="table-wrap">
-          <table class="table" id="vl-table">
+          <table class="table fixed" id="vl-table">
+            <colgroup><col style="width:5%"><col style="width:10%"><col style="width:9%"><col style="width:20%"><col style="width:14%"><col style="width:12%"><col style="width:18%"><col style="width:12%"></colgroup>
             <thead><tr>
               <th data-sort="no">NO<span class="arr">&#9660;</span></th>
               <th data-sort="date">DATE<span class="arr">&#9660;</span></th>
@@ -1092,7 +1102,8 @@ body.role-limited .hmi-hit{display:none}
         </div>
 
         <div class="table-wrap">
-          <table class="table" id="rv-table">
+          <table class="table fixed" id="rv-table">
+            <colgroup><col style="width:4%"><col style="width:11%"><col style="width:15%"><col style="width:14%"><col style="width:17%"><col style="width:11%"><col style="width:16%"><col style="width:12%"></colgroup>
             <thead>
               <tr>
                 <th>NO</th>
@@ -2357,10 +2368,10 @@ body.role-limited .hmi-hit{display:none}
       '<td>' + no + '</td>' +
       '<td>' + fmtDate(l.ts) + '</td>' +
       '<td>' + fmtHM(l.ts) + ' WIB</td>' +
-      '<td>' + esc(l.name) + '</td>' +
-      '<td><span class="plate">' + esc(l.plate) + '</span></td>' +
+      '<td class="wrap">' + esc(l.name) + '</td>' +
+      '<td><span class="plate" title="' + esc(l.plate) + '">' + esc(l.plate) + '</span></td>' +
       '<td>' + (logUid(l) ? '<code class="uid">' + esc(logUid(l)) + '</code>' : '<span class="muted">-</span>') + '</td>' +
-      '<td>' + esc(l.category) + '</td>' +
+      '<td class="wrap">' + esc(l.category) + '</td>' +
       '<td><div class="conf' + (low ? ' low' : '') + '"><span>' + l.conf + '%</span><div class="bar"><i style="width:' + l.conf + '%"></i></div></div></td>' +
       '</tr>';
   }
@@ -2696,12 +2707,12 @@ body.role-limited .hmi-hit{display:none}
           : '<span class="rfid-pill pending">⚡ MENUNGGU TAP PERTAMA (AUTO-BIND)</span>';
         return '<tr data-vid="' + v.id + '">' +
           '<td>' + (idx + 1) + '</td>' +
-          '<td><span class="plate">' + esc(v.plate) + '</span></td>' +
-          '<td><b>' + esc(v.owner) + '</b></td>' +
-          '<td>' + esc(v.category) + '</td>' +
-          '<td>' + esc(v.nim_nip || '-') + '</td>' +
+          '<td><span class="plate" title="' + esc(v.plate) + '">' + esc(v.plate) + '</span></td>' +
+          '<td class="wrap"><b>' + esc(v.owner) + '</b></td>' +
+          '<td class="wrap">' + esc(v.category) + '</td>' +
+          '<td title="' + esc(v.nim_nip || '-') + '">' + esc(v.nim_nip || '-') + '</td>' +
           '<td>' + (v.hasRfid ? esc(v.rfid_uid) : '<span class="muted">-</span>') + '</td>' +
-          '<td>' + rfidBadge + '</td>' +
+          '<td class="wrap">' + rfidBadge + '</td>' +
           '<td>' +
             '<div style="display:flex;gap:6px">' +
               '<button type="button" class="btn btn-ghost" style="padding:5px 10px;font-size:11px;border-radius:8px" data-act="edit-rv" data-id="' + v.id + '"' +
