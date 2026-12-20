@@ -12,6 +12,7 @@ Endpoint (semua kecuali /api/login & /api/public/* wajib header  Authorization: 
   GET  /api/me                                            -> {user}
   GET  /api/logs?limit=150                                -> {logs}
   GET  /api/logs?since=<ISO>&until=<ISO>                  -> {logs} semua log dalam rentang (Vehicle Log, maks 5000)
+  GET  /api/logs?manual=1&limit=1000                      -> {logs} log buka palang manual terbaru (Manual Open Log)
   GET  /api/logs/trend?since=<ISO>&until=<ISO>            -> {times} (created_at kendaraan OUT, untuk Trendline)
   GET  /api/vehicles                                      -> {vehicles}
   POST /api/vehicles         {id?, plate, owner, category, nim_nip, rfid_uid} -> {vehicle}
@@ -199,6 +200,9 @@ def handle(handler, method: str, path: str, db):
             if until <= since or (until - since).days > 62:
                 return send_json(handler, 400, {"error": "Rentang waktu tidak valid (maksimal 62 hari)."})
             return send_json(handler, 200, {"logs": [_log_out(r) for r in db.list_logs_range(since, until)]})
+        if method == "GET" and path == "/api/logs" and query.get("manual", [""])[0] == "1":
+            limit = int(query.get("limit", ["1000"])[0])
+            return send_json(handler, 200, {"logs": [_log_out(r) for r in db.list_manual_logs(limit)]})
         if method == "GET" and path == "/api/logs":
             limit = int(query.get("limit", ["150"])[0])
             return send_json(handler, 200, {"logs": [_log_out(r) for r in db.list_logs(limit)]})

@@ -30,6 +30,8 @@ VEHICLE_FIELDS = ("plate", "owner", "category", "nim_nip", "rfid_uid")
 LOG_FIELDS = ("plate", "name", "category", "nim_nip", "status", "method", "direction", "confidence", "region", "rfid_uid")
 # Status log kejadian gagal sebelum verifikasi (bukan kendaraan keluar; tidak dihitung di Trendline)
 GATE_EVENT_STATUSES = ("RFID TIMEOUT",)
+# Metode log buka palang manual (push button & dashboard) — halaman Manual Open Log
+MANUAL_METHODS = ("MANUAL", "WEB_MANUAL")
 
 # Catat Security Notification dari vehicle_logs (aturan sama dengan alertFromLog() di web_dashboard/index.html).
 # Tanpa karakter persen literal (chr(37)) karena dipakai juga dengan parameter psycopg.
@@ -267,6 +269,11 @@ class LocalDB:
 
     def list_logs(self, limit=150):
         return self._query("SELECT * FROM vehicle_logs ORDER BY created_at DESC, id DESC LIMIT %s", (int(limit),))
+
+    def list_manual_logs(self, limit=1000):
+        """Log buka palang manual terbaru (MANUAL_METHODS) — untuk Manual Open Log."""
+        return self._query("SELECT * FROM vehicle_logs WHERE method = ANY(%s) ORDER BY created_at DESC, id DESC LIMIT %s",
+                           (list(MANUAL_METHODS), int(limit)))
 
     def list_logs_range(self, since, until, limit=5000):
         """Semua log dalam rentang [since, until), terbaru dulu — untuk pemilih tanggal/jam Vehicle Log."""

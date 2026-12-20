@@ -460,6 +460,8 @@ body.role-limited .admin-only{display:none!important}
 .table.fixed td .plate{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
 .table.fixed .conf{min-width:0}
 .table.fixed td.wrap{white-space:normal}
+.vl-manual-btn{margin-left:auto}
+.vl-manual-btn[aria-pressed="true"]{background:var(--blue);color:#fff}
 /* Badge status log (nilai kolom vehicle_logs.status) */
 .st-pill{display:inline-block;max-width:100%;padding:4px 10px;border-radius:99px;font-size:11px;font-weight:700;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;
   color:var(--graygray-400);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14)}
@@ -954,7 +956,7 @@ body.role-limited .hmi-hit{display:none}
           <div class="hmi-title">
             <span class="title-ic" data-icon="car" data-size="24"></span>
             <div>
-              <div class="card-title">Vehicle Log</div>
+              <div class="card-title" id="vl-title">Vehicle Log</div>
               <div class="card-sub"><img src="img/circle.svg" width="15" height="15" alt="" class="ic" style="vertical-align:middle" onerror="this.outerHTML='<span data-icon=\'checkCircle\' data-size=\'15\' class=\'up\'></span>'"><span>Total <b id="vl-today">0</b> Vehicle Today</span></div>
             </div>
           </div>
@@ -983,6 +985,7 @@ body.role-limited .hmi-hit{display:none}
             <option value="50">50 / halaman</option>
           </select>
           <button type="button" class="btn btn-ghost" id="vl-reset">Reset</button>
+          <button type="button" class="btn btn-ghost vl-manual-btn" id="vl-manual" aria-pressed="false"></button>
         </div>
         <div class="table-wrap">
           <table class="table fixed" id="vl-table">
@@ -1705,6 +1708,7 @@ body.role-limited .hmi-hit{display:none}
     perPage: 10,
     sort: { key: 'time', dir: 'desc' },
     filters: { q: '', cat: 'ALL' },
+    vlManual: false,        // true = Manual Open Log (hanya log buka palang manual)
     vlPick: null,           // null = 150 log terbaru; { day: Date awal hari, hour: null (semua jam) | 0-23 }
     rvFilters: { q: '', cat: 'ALL', status: 'ALL' },
     alertFilter: 'all',
@@ -2532,12 +2536,38 @@ body.role-limited .hmi-hit{display:none}
     var p = vlPeriod(pick);
     return fmtLongDate(p.start) + (pick.hour != null ? ', ' + pad2(pick.hour) + ':00-' + pad2((pick.hour + 1) % 24) + ':00' : '');
   }
+  // Log buka palang manual (push button / dashboard) dipisah ke Manual Open Log
+  function isManualLog(l) { return l.method === 'MANUAL' || l.method === 'WEB_MANUAL'; }
+  var manualCache = { rows: [], at: 0, loading: false, loaded: false, error: false };
+  function ensureManualData() {
+    if (manualCache.loading || (manualCache.loaded && Date.now() - manualCache.at < 15000)) return;
+    manualCache.loading = true;
+    localApi('/api/logs?manual=1&limit=1000').then(function (r) {
+      manualCache = { rows: (r.logs || []).map(mapLogRow), at: Date.now(), loading: false, loaded: true, error: false };
+    }).catch(function (err) {
+      console.warn('Gagal memuat Manual Open Log:', err);
+      manualCache.loading = false; manualCache.at = Date.now(); manualCache.error = !manualCache.loaded;
+    }).then(function () {
+      if (state.route === 'vehicle-log') renderVehicleLog();
+    });
+  }
   function vlSource() {
-    if (!state.vlPick) return state.logs;
-    return vlCache.key === vlPeriod(state.vlPick).key ? vlCache.rows : [];
+    var rows;
+    if (!state.vlPick) rows = state.vlManual ? manualCache.rows : state.logs;
+    else rows = vlCache.key === vlPeriod(state.vlPick).key ? vlCache.rows : [];
+    return rows.filter(function (l) { return isManualLog(l) === state.vlManual; });
+  }
+  function vlWaiting() {
+    if (state.vlPick) return vlCache.key !== vlPeriod(state.vlPick).key;
+    return state.vlManual && !manualCache.loaded && !manualCache.error;
+  }
+  function setVlManual(on) {
+    state.vlManual = !!on;
+    state.page = 1;
+    renderVehicleLog();
   }
   function ensureVlData() {
-    if (!state.vlPick) return;
+    if (!state.vlPick) { if (state.vlManual) ensureManualData(); return; }
     var p = vlPeriod(state.vlPick);
     // Periode yang masih berjalan di-refresh tiap 15 dtk; periode lampau cukup sekali
     var stale = vlCache.key !== p.key || (p.end.getTime() > Date.now() && Date.now() - vlCache.at > 15000);
@@ -2644,7 +2674,12 @@ body.role-limited .hmi-hit{display:none}
     syncVlControls();
     ensureVlData();
     var rows = filteredLogs();
-    var waiting = state.vlPick && vlCache.key !== vlPeriod(state.vlPick).key;
+    var waiting = vlWaiting();
+    $('#vl-title').textContent = state.vlManual ? 'Manual Open Log' : 'Vehicle Log';
+    var mb = $('#vl-manual');
+    mb.setAttribute('aria-pressed', String(state.vlManual));
+    mb.innerHTML = state.vlManual ? icon('car', 15) + 'Vehicle Log' : icon('arrowOut', 15) + 'Manual Open Log';
+    mb.title = state.vlManual ? 'Kembali ke log kendaraan' : 'Lihat log buka palang manual (push button & dashboard)';
     var total = rows.length, per = state.perPage;
     var pages = Math.max(1, Math.ceil(total / per));
     state.page = Math.min(Math.max(1, state.page), pages);
@@ -2654,6 +2689,8 @@ body.role-limited .hmi-hit{display:none}
       ? slice.map(function (l, i) { return logRowHTML(l, startIdx + i + 1); }).join('')
       : '<tr class="empty"><td colspan="9">' + (waiting ? 'Memuat data periode ini...'
         : state.vlPick && vlCache.error ? 'Gagal memuat data periode ini. Coba lagi beberapa saat.'
+        : !state.vlPick && state.vlManual && manualCache.error ? 'Gagal memuat Manual Open Log. Coba lagi beberapa saat.'
+        : state.vlManual ? 'Tidak ada log buka palang manual yang cocok dengan filter.'
         : 'Tidak ada data yang cocok dengan filter.') + '</td></tr>';
     $('#vl-info').textContent = (total ? ('Menampilkan ' + (startIdx + 1) + ' - ' + (startIdx + slice.length) + ' dari ' + total + ' data') : 'Menampilkan 0 data')
       + (state.vlPick ? ' · ' + vlPeriodText(state.vlPick) : '');
@@ -3998,7 +4035,7 @@ body.role-limited .hmi-hit{display:none}
     var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     var n = new Date();
     if (state.vlPick) n = vlPeriod(state.vlPick).start;
-    downloadBlob(blob, 'vehicle-log-' + n.getFullYear() + '-' + pad2(n.getMonth() + 1) + '-' + pad2(n.getDate())
+    downloadBlob(blob, (state.vlManual ? 'manual-open-log-' : 'vehicle-log-') + n.getFullYear() + '-' + pad2(n.getMonth() + 1) + '-' + pad2(n.getDate())
       + (state.vlPick && state.vlPick.hour != null ? '_' + pad2(state.vlPick.hour) + '00' : '') + '.csv');
     toast(rows.length + ' baris berhasil diekspor ke CSV.', 'success');
   }
@@ -4538,6 +4575,7 @@ body.role-limited .hmi-hit{display:none}
     $('#vl-q').addEventListener('input', onQ);
     $('#vl-cat').addEventListener('change', function () { state.filters.cat = this.value; state.page = 1; renderVehicleLog(); });
     $('#vl-per').addEventListener('change', function () { state.perPage = Number(this.value) || 10; state.page = 1; renderVehicleLog(); });
+    $('#vl-manual').addEventListener('click', function () { setVlManual(!state.vlManual); });
     $('#vl-prev').addEventListener('click', function () { shiftVl(-1); });
     $('#vl-next').addEventListener('click', function () { shiftVl(1); });
     $('#vl-latest').addEventListener('click', function () { setVlPick(null); });
