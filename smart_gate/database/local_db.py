@@ -28,8 +28,9 @@ except ImportError:
 SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "local_schema.sql")
 VEHICLE_FIELDS = ("plate", "owner", "category", "nim_nip", "rfid_uid")
 LOG_FIELDS = ("plate", "name", "category", "nim_nip", "status", "method", "direction", "confidence", "region", "rfid_uid")
-# Status log kejadian gagal sebelum verifikasi (bukan kendaraan keluar; tidak dihitung di Trendline)
-GATE_EVENT_STATUSES = ("RFID TIMEOUT",)
+# Status log yang dihitung kendaraan keluar di Trendline: hanya palang yang benar-benar terbuka
+# (plat + RFID cocok, juga buka manual yang dicatat TERDAFTAR). TIDAK COCOK / TIDAK TERDAFTAR / RFID TIMEOUT tidak dihitung.
+OUT_STATUSES = ("TERDAFTAR",)
 # Metode log buka palang manual (push button & dashboard) — halaman Manual Open Log
 MANUAL_METHODS = ("MANUAL", "WEB_MANUAL")
 
@@ -282,11 +283,11 @@ class LocalDB:
             "ORDER BY created_at DESC, id DESC LIMIT %s", (since, until, int(limit)))
 
     def list_out_times(self, since, until, limit=50000):
-        """Waktu (created_at) semua kendaraan keluar dalam rentang [since, until) — untuk grafik Trendline."""
+        """Waktu (created_at) kendaraan keluar (OUT_STATUSES) dalam rentang [since, until) — untuk grafik Trendline."""
         rows = self._query(
             "SELECT created_at FROM vehicle_logs WHERE created_at >= %s AND created_at < %s "
-            "AND direction <> 'IN' AND status <> ALL(%s) ORDER BY created_at LIMIT %s",
-            (since, until, list(GATE_EVENT_STATUSES), int(limit)))
+            "AND direction <> 'IN' AND status = ANY(%s) ORDER BY created_at LIMIT %s",
+            (since, until, list(OUT_STATUSES), int(limit)))
         return [r["created_at"] for r in rows]
 
     # ── Security Notification (tabel security_alerts) ──

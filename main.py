@@ -667,12 +667,16 @@ class SmartParkingExitGate:
         Catat kejadian gagal sebelum verifikasi ganda (plat terbaca tetapi RFID tidak di-tap)
         agar muncul di Vehicle Log & Security Notification. Tidak dihitung sebagai kendaraan keluar.
         """
+        plate = (plate or "UNKNOWN").strip().upper() or "UNKNOWN"
+        # Pemilik & kategori diambil dari kendaraan terdaftar; UID tidak dicatat karena kartu tidak di-tap
+        vehicle = self.db.lookup_vehicle(plate)
+        registered = vehicle.get("matched")
         info = {
             "matched": False,
-            "plate": (plate or "UNKNOWN").strip().upper() or "UNKNOWN",
-            "owner_name": "-",
-            "category": "-",
-            "nim_nip": "-",
+            "plate": vehicle["plate"] if registered else plate,
+            "owner_name": vehicle["owner_name"] if registered else "-",
+            "category": vehicle["category"] if registered else "-",
+            "nim_nip": vehicle["nim_nip"] if registered else "-",
             "rfid_uid": "",
             "status": status,
         }

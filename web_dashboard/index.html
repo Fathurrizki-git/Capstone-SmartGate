@@ -977,7 +977,6 @@ body.role-limited .hmi-hit{display:none}
             <option value="LECTURER">Lecturer</option>
             <option value="ACADEMIC COMMUNITY">Academic Community</option>
             <option value="OTHERS">Others</option>
-            <option value="Belum Terdaftar">Belum Terdaftar</option>
           </select>
           <select class="select" id="vl-per" aria-label="Baris per halaman">
             <option value="10">10 / halaman</option>
@@ -2212,7 +2211,10 @@ body.role-limited .hmi-hit{display:none}
 
   // Data grafik: jumlah kendaraan keluar (gerbang keluar saja)
   // Kendaraan keluar: semua log arah OUT kecuali kejadian RFID tidak di-tap (kendaraan tidak lewat)
-  function isOut(l) { return l.dir !== 'IN' && l.status !== 'RFID TIMEOUT'; }
+  // Kendaraan keluar (Trendline & grafik Dashboard) = palang benar-benar terbuka: status TERDAFTAR
+  // (plat + RFID cocok, juga buka manual). TIDAK COCOK / TIDAK TERDAFTAR / RFID TIMEOUT tidak dihitung.
+  // Harus sama dengan OUT_STATUSES di local_db.py.
+  function isOut(l) { return l.dir !== 'IN' && l.status === 'TERDAFTAR'; }
   // Grafik Dashboard: per jam hari ini (dari log yang sudah dimuat)
   function trendData() {
     var now = new Date(), labels = [], tips = [], outD = [], i;
@@ -2369,12 +2371,28 @@ body.role-limited .hmi-hit{display:none}
   // milik plat, kecuali TIDAK COCOK: UID terdaftar justru bukan kartu yang di-tap, jadi tampil "-".
   function logUid(l) {
     if (l.tapped_rfid) return l.tapped_rfid;
-    if (l.unregistered || l.status === 'TIDAK COCOK') return '';
+    // RFID TIMEOUT: kartu tidak di-tap, jadi tidak ada UID yang ditampilkan
+    if (l.unregistered || l.status === 'TIDAK COCOK' || l.status === 'RFID TIMEOUT') return '';
+    var v = logVehicle(l);
+    return v && v.rfid_uid ? String(v.rfid_uid) : '';
+  }
+  function logVehicle(l) {
     if (rfidByPlate.src !== state.vehicles) {
       rfidByPlate = { src: state.vehicles, map: {} };
-      (state.vehicles || []).forEach(function (v) { if (v.rfid_uid) rfidByPlate.map[plateKey(v.plate)] = String(v.rfid_uid); });
+      (state.vehicles || []).forEach(function (v) { rfidByPlate.map[plateKey(v.plate)] = v; });
     }
-    return rfidByPlate.map[plateKey(l.plate)] || '';
+    return rfidByPlate.map[plateKey(l.plate)] || null;
+  }
+  // Log RFID TIMEOUT lama tersimpan tanpa pemilik ("-"): nama & kategori diambil dari kendaraan terdaftar
+  function logName(l) {
+    if (l.name !== '-' || l.status !== 'RFID TIMEOUT') return l.name;
+    var v = logVehicle(l);
+    return v && v.owner ? v.owner : '-';
+  }
+  function logCategory(l) {
+    if (l.category !== '-' || l.status !== 'RFID TIMEOUT') return l.category;
+    var v = logVehicle(l);
+    return v && v.category ? v.category : '-';
   }
   var STATUS_PILL = { 'TERDAFTAR': 'ok', 'TIDAK COCOK': 'mismatch', 'TIDAK TERDAFTAR': 'unreg', 'RFID TIMEOUT': 'timeout' };
   function statusPill(s) {
@@ -2387,11 +2405,11 @@ body.role-limited .hmi-hit{display:none}
       '<td>' + no + '</td>' +
       '<td>' + fmtDate(l.ts) + '</td>' +
       '<td>' + fmtHM(l.ts) + ' WIB</td>' +
-      '<td class="wrap">' + esc(l.name) + '</td>' +
+      '<td class="wrap">' + esc(logName(l)) + '</td>' +
       '<td><span class="plate" title="' + esc(l.plate) + '">' + esc(l.plate) + '</span></td>' +
       '<td>' + (logUid(l) ? '<code class="uid">' + esc(logUid(l)) + '</code>' : '<span class="muted">-</span>') + '</td>' +
       '<td>' + statusPill(l.status) + '</td>' +
-      '<td class="wrap">' + esc(l.category) + '</td>' +
+      '<td class="wrap">' + esc(logCategory(l)) + '</td>' +
       '<td><div class="conf' + (low ? ' low' : '') + '"><span>' + l.conf + '%</span><div class="bar"><i style="width:' + l.conf + '%"></i></div></div></td>' +
       '</tr>';
   }
@@ -2636,8 +2654,8 @@ body.role-limited .hmi-hit{display:none}
     var f = state.filters;
     var q = f.q.trim().toLowerCase(), qn = q.replace(/\s+/g, '');
     var rows = vlSource().filter(function (l) {
-      if (f.cat !== 'ALL' && l.category !== f.cat) return false;
-      if (q && l.name.toLowerCase().indexOf(q) === -1 && l.plate.toLowerCase().replace(/\s+/g, '').indexOf(qn) === -1 &&
+      if (f.cat !== 'ALL' && logCategory(l) !== f.cat) return false;
+      if (q && logName(l).toLowerCase().indexOf(q) === -1 && l.plate.toLowerCase().replace(/\s+/g, '').indexOf(qn) === -1 &&
           logUid(l).toLowerCase().indexOf(qn) === -1) return false;
       return true;
     });
@@ -2645,9 +2663,9 @@ body.role-limited .hmi-hit{display:none}
     var getter = {
       no: function (l) { return l.id; }, date: function (l) { return startOfDay(l.ts).getTime(); },
       time: function (l) { return l.ts.getTime(); },
-      name: function (l) { return l.name.toLowerCase(); }, plate: function (l) { return l.plate; },
+      name: function (l) { return logName(l).toLowerCase(); }, plate: function (l) { return l.plate; },
       uid: function (l) { return logUid(l); }, status: function (l) { return l.status || ''; },
-      category: function (l) { return l.category; }, conf: function (l) { return l.conf; }
+      category: function (l) { return logCategory(l); }, conf: function (l) { return l.conf; }
     }[key] || function (l) { return l.id; };
     rows.sort(function (a, b) {
       var x = getter(a), y = getter(b);
@@ -4030,7 +4048,7 @@ body.role-limited .hmi-hit{display:none}
     var lines = [['No', 'Tanggal', 'Waktu', 'Nama', 'Plat Nomor', 'UID RFID', 'Kategori', 'NIM/NIP', 'Status', 'Confidence (%)'].join(',')];
     rows.forEach(function (l, i) {
       var d = l.ts;
-      lines.push([i + 1, d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()), fmtHMS(d), l.name, l.plate, logUid(l) || '-', l.category, l.nim_nip || '-', l.status || 'TERDAFTAR', l.conf].map(cell).join(','));
+      lines.push([i + 1, d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()), fmtHMS(d), logName(l), l.plate, logUid(l) || '-', logCategory(l), l.nim_nip || '-', l.status || 'TERDAFTAR', l.conf].map(cell).join(','));
     });
     var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     var n = new Date();
@@ -4081,22 +4099,22 @@ body.role-limited .hmi-hit{display:none}
     } else if (String(r.plate || '').startsWith('RFID-')) {
       scannedRfid = String(r.plate).slice(5).trim();
     }
-    // Kendaraan tidak terdaftar: nama "-" dan kategori "Belum Terdaftar" (bukan kategori default dari Python)
+    // Kategori hanya 4 kategori resmi. Kendaraan tidak terdaftar: nama & kategori "-" (bukan isian bawaan Python).
+    // RFID TIMEOUT: nama & kategori pemilik plat (log lama berisi "-", dilengkapi logName/logCategory).
     var unreg = r.status === 'TIDAK TERDAFTAR';
-    var rfidTimeout = r.status === 'RFID TIMEOUT';  // plat terbaca, kartu tidak di-tap
     return {
       id: r.id,
       ts: new Date(r.created_at),
-      name: (unreg || rfidTimeout) ? '-' : (r.name || 'Civitas Untirta'),
+      name: unreg ? '-' : (r.name || 'Civitas Untirta'),
       plate: r.plate,
-      category: unreg ? 'Belum Terdaftar' : rfidTimeout ? 'RFID Tidak Di-tap' : (r.category || 'STUDENT'),
+      category: unreg ? '-' : (r.category || 'STUDENT'),
       unregistered: unreg,
       dir: r.direction || 'IN',
       conf: Math.round(Number(r.confidence) || 90),
       status: r.status || 'TERDAFTAR',
       nim_nip: rawNim,
       scanned_rfid: scannedRfid,          // UID tap kendaraan tidak terdaftar (dipakai Quick Registration)
-    tapped_rfid: String(r.rfid_uid || '').trim() || scannedRfid,  // UID kartu yang di-tap (kolom UID RFID)
+      tapped_rfid: String(r.rfid_uid || '').trim() || scannedRfid,  // UID kartu yang di-tap (kolom UID RFID)
       method: r.method || 'ALPR',
       uuid: r.client_uuid || null
     };
