@@ -946,6 +946,13 @@ body.role-limited .hmi-hit{display:none}
         </div>
         <div class="toolbar">
           <div class="input sm"><span data-icon="search" data-size="16" class="muted"></span><input type="search" id="vl-q" placeholder="Cari nama atau plat nomor..." aria-label="Cari"></div>
+          <div class="trend-nav" role="group" aria-label="Pilih tanggal dan jam log">
+            <button type="button" class="tn-arrow" id="vl-prev" aria-label="Periode sebelumnya" title="Periode sebelumnya"><span data-icon="chevL" data-size="16"></span></button>
+            <input type="date" class="tn-input" id="vl-date" aria-label="Pilih tanggal log">
+            <select class="tn-input" id="vl-hour" aria-label="Pilih jam log"></select>
+            <button type="button" class="tn-arrow" id="vl-next" aria-label="Periode berikutnya" title="Periode berikutnya"><span data-icon="chevR" data-size="16"></span></button>
+            <button type="button" class="tn-now" id="vl-latest" title="Tampilkan 150 log terbaru">Terbaru</button>
+          </div>
           <select class="select" id="vl-cat" aria-label="Filter kategori">
             <option value="ALL">Semua Kategori</option>
             <option value="STUDENT">Student</option>
@@ -1679,6 +1686,7 @@ body.role-limited .hmi-hit{display:none}
     perPage: 10,
     sort: { key: 'time', dir: 'desc' },
     filters: { q: '', cat: 'ALL' },
+    vlPick: null,           // null = 150 log terbaru; { day: Date awal hari, hour: null (semua jam) | 0-23 }
     rvFilters: { q: '', cat: 'ALL', status: 'ALL' },
     alertFilter: 'all',
     route: null,
@@ -2483,10 +2491,94 @@ body.role-limited .hmi-hit{display:none}
     drawChart($('#trend-chart'), { labels: td.labels, tips: td.tips, series: seriesOf(td), height: Math.max(320, Math.min(560, window.innerHeight - 380)) });
   }
 
+  /* ---- Pemilih tanggal & jam Vehicle Log: data periode diambil dari /api/logs?since&until ---- */
+  var vlCache = { key: null, rows: [], at: 0, loading: false, error: false };
+  function vlPeriod(pick) {
+    var start = new Date(pick.day);
+    if (pick.hour != null) start.setHours(pick.hour);
+    var end = pick.hour != null ? new Date(start.getTime() + 60 * 60e3)
+      : new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+    return { start: start, end: end, key: start.getTime() + '-' + (pick.hour != null ? 'h' : 'd') };
+  }
+  function vlPeriodText(pick) {
+    if (!pick) return '';
+    var p = vlPeriod(pick);
+    return fmtLongDate(p.start) + (pick.hour != null ? ', ' + pad2(pick.hour) + ':00-' + pad2((pick.hour + 1) % 24) + ':00' : '');
+  }
+  function vlSource() {
+    if (!state.vlPick) return state.logs;
+    return vlCache.key === vlPeriod(state.vlPick).key ? vlCache.rows : [];
+  }
+  function ensureVlData() {
+    if (!state.vlPick) return;
+    var p = vlPeriod(state.vlPick);
+    // Periode yang masih berjalan di-refresh tiap 15 dtk; periode lampau cukup sekali
+    var stale = vlCache.key !== p.key || (p.end.getTime() > Date.now() && Date.now() - vlCache.at > 15000);
+    if (!stale || vlCache.loading) return;
+    vlCache.loading = true;
+    var s = encodeURIComponent(p.start.toISOString()), u = encodeURIComponent(p.end.toISOString());
+    localApi('/api/logs?since=' + s + '&until=' + u).then(function (r) {
+      vlCache = { key: p.key, rows: (r.logs || []).map(mapLogRow), at: Date.now(), loading: false, error: false };
+    }).catch(function (err) {
+      console.warn('Gagal memuat log periode:', err);
+      vlCache.loading = false;
+      vlCache.at = Date.now(); // jangan spam request saat offline
+      if (vlCache.key !== p.key) vlCache = { key: p.key, rows: [], at: Date.now(), loading: false, error: true };
+    }).then(function () {
+      if (state.route === 'vehicle-log') renderVehicleLog();
+    });
+  }
+  function setVlPick(pick) {
+    if (pick && vlPeriod(pick).start > new Date()) return; // periode masa depan tidak bisa dipilih
+    state.vlPick = pick;
+    state.page = 1;
+    renderVehicleLog();
+  }
+  function shiftVl(dir) {
+    var base = state.vlPick || { day: startOfDay(new Date()), hour: null }, d = new Date(base.day), h = base.hour;
+    if (h == null) d.setDate(d.getDate() + dir);
+    else {
+      h += dir;
+      if (h < 0) { h = 23; d.setDate(d.getDate() - 1); }
+      if (h > 23) { h = 0; d.setDate(d.getDate() + 1); }
+    }
+    setVlPick({ day: startOfDay(d), hour: h });
+  }
+  function setVlFromInputs() {
+    var v = $('#vl-date').value;
+    if (!v) { setVlPick(null); return; }
+    var d = new Date(Number(v.slice(0, 4)), Number(v.slice(5, 7)) - 1, Number(v.slice(8, 10)));
+    var hv = $('#vl-hour').value, h = hv === '' ? null : Number(hv);
+    if (h != null && isToday(d) && h > new Date().getHours()) h = null;
+    setVlPick({ day: d, hour: h });
+  }
+  function syncVlControls() {
+    var now = new Date(), pick = state.vlPick, dateEl = $('#vl-date'), hourEl = $('#vl-hour');
+    if (!hourEl.options.length) {
+      hourEl.add(new Option('Semua jam', ''));
+      for (var h = 0; h < 24; h++) hourEl.add(new Option(pad2(h) + ':00', h));
+    }
+    var ref = pick ? pick.day : now;
+    dateEl.max = ymd(now);
+    dateEl.value = pick ? ymd(ref) : '';
+    var today = ymd(ref) === ymd(now);
+    Array.prototype.forEach.call(hourEl.options, function (o) { o.disabled = o.value !== '' && today && Number(o.value) > now.getHours(); });
+    hourEl.value = pick && pick.hour != null ? String(pick.hour) : '';
+    hourEl.disabled = !pick;
+    var nextOk = false;
+    if (pick) {
+      var p = vlPeriod(pick);
+      nextOk = p.end <= now;
+    }
+    $('#vl-next').disabled = !nextOk;
+    $('#vl-latest').classList.toggle('active', !pick);
+    $('#vl-latest').setAttribute('aria-pressed', pick ? 'false' : 'true');
+  }
+
   function filteredLogs() {
     var f = state.filters;
     var q = f.q.trim().toLowerCase(), qn = q.replace(/\s+/g, '');
-    var rows = state.logs.filter(function (l) {
+    var rows = vlSource().filter(function (l) {
       if (f.cat !== 'ALL' && l.category !== f.cat) return false;
       if (q && l.name.toLowerCase().indexOf(q) === -1 && l.plate.toLowerCase().replace(/\s+/g, '').indexOf(qn) === -1 &&
           logUid(l).toLowerCase().indexOf(qn) === -1) return false;
@@ -2522,7 +2614,10 @@ body.role-limited .hmi-hit{display:none}
   }
   function renderVehicleLog() {
     $('#vl-today').textContent = todayLogs().length;
+    syncVlControls();
+    ensureVlData();
     var rows = filteredLogs();
+    var waiting = state.vlPick && vlCache.key !== vlPeriod(state.vlPick).key;
     var total = rows.length, per = state.perPage;
     var pages = Math.max(1, Math.ceil(total / per));
     state.page = Math.min(Math.max(1, state.page), pages);
@@ -2530,8 +2625,11 @@ body.role-limited .hmi-hit{display:none}
     var slice = rows.slice(startIdx, startIdx + per);
     $('#vl-body').innerHTML = slice.length
       ? slice.map(function (l, i) { return logRowHTML(l, startIdx + i + 1); }).join('')
-      : '<tr class="empty"><td colspan="8">Tidak ada data yang cocok dengan filter.</td></tr>';
-    $('#vl-info').textContent = total ? ('Menampilkan ' + (startIdx + 1) + ' - ' + (startIdx + slice.length) + ' dari ' + total + ' data') : 'Menampilkan 0 data';
+      : '<tr class="empty"><td colspan="8">' + (waiting ? 'Memuat data periode ini...'
+        : state.vlPick && vlCache.error ? 'Gagal memuat data periode ini. Coba lagi beberapa saat.'
+        : 'Tidak ada data yang cocok dengan filter.') + '</td></tr>';
+    $('#vl-info').textContent = (total ? ('Menampilkan ' + (startIdx + 1) + ' - ' + (startIdx + slice.length) + ' dari ' + total + ' data') : 'Menampilkan 0 data')
+      + (state.vlPick ? ' · ' + vlPeriodText(state.vlPick) : '');
     var html = '<button type="button" data-page="' + (state.page - 1) + '"' + (state.page === 1 ? ' disabled' : '') + ' aria-label="Sebelumnya">&lsaquo;</button>';
     pageList(state.page, pages).forEach(function (p) {
       html += p === '...' ? '<span class="gap">...</span>'
@@ -3872,7 +3970,9 @@ body.role-limited .hmi-hit{display:none}
     });
     var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     var n = new Date();
-    downloadBlob(blob, 'vehicle-log-' + n.getFullYear() + '-' + pad2(n.getMonth() + 1) + '-' + pad2(n.getDate()) + '.csv');
+    if (state.vlPick) n = vlPeriod(state.vlPick).start;
+    downloadBlob(blob, 'vehicle-log-' + n.getFullYear() + '-' + pad2(n.getMonth() + 1) + '-' + pad2(n.getDate())
+      + (state.vlPick && state.vlPick.hour != null ? '_' + pad2(state.vlPick.hour) + '00' : '') + '.csv');
     toast(rows.length + ' baris berhasil diekspor ke CSV.', 'success');
   }
 
@@ -3890,34 +3990,7 @@ body.role-limited .hmi-hit{display:none}
       var rows = await fetchRows('/api/logs?limit=150', 'logs');
       if (rows) {
         var prevFirstId = state.logs && state.logs[0] ? state.logs[0].id : null;
-        state.logs = (rows || []).map(function (r) {
-          var rawNim = r.nim_nip || '-';
-          var scannedRfid = '';
-          if (String(rawNim).startsWith('RFID:')) {
-            scannedRfid = String(rawNim).slice(5).trim();
-            rawNim = '-';
-          } else if (String(r.plate || '').startsWith('RFID-')) {
-            scannedRfid = String(r.plate).slice(5).trim();
-          }
-          // Kendaraan tidak terdaftar: nama "-" dan kategori "Belum Terdaftar" (bukan kategori default dari Python)
-          var unreg = r.status === 'TIDAK TERDAFTAR';
-          var rfidTimeout = r.status === 'RFID TIMEOUT';  // plat terbaca, kartu tidak di-tap
-          return {
-            id: r.id,
-            ts: new Date(r.created_at),
-            name: (unreg || rfidTimeout) ? '-' : (r.name || 'Civitas Untirta'),
-            plate: r.plate,
-            category: unreg ? 'Belum Terdaftar' : rfidTimeout ? 'RFID Tidak Di-tap' : (r.category || 'STUDENT'),
-            unregistered: unreg,
-            dir: r.direction || 'IN',
-            conf: Math.round(Number(r.confidence) || 90),
-            status: r.status || 'TERDAFTAR',
-            nim_nip: rawNim,
-            scanned_rfid: scannedRfid,
-            method: r.method || 'ALPR',
-            uuid: r.client_uuid || null
-          };
-        });
+        state.logs = (rows || []).map(mapLogRow);
         state.loaded = true;
         if (state.logs.length > 0 && prevFirstId && state.logs[0].id !== prevFirstId) {
           state.newIds = {};
@@ -3932,6 +4005,36 @@ body.role-limited .hmi-hit{display:none}
       console.warn('Gagal memuat log kendaraan:', err);
     }
     return false;
+  }
+
+  // Satu baris /api/logs -> objek log dashboard (dipakai log terbaru & log periode Vehicle Log)
+  function mapLogRow(r) {
+    var rawNim = r.nim_nip || '-';
+    var scannedRfid = '';
+    if (String(rawNim).startsWith('RFID:')) {
+      scannedRfid = String(rawNim).slice(5).trim();
+      rawNim = '-';
+    } else if (String(r.plate || '').startsWith('RFID-')) {
+      scannedRfid = String(r.plate).slice(5).trim();
+    }
+    // Kendaraan tidak terdaftar: nama "-" dan kategori "Belum Terdaftar" (bukan kategori default dari Python)
+    var unreg = r.status === 'TIDAK TERDAFTAR';
+    var rfidTimeout = r.status === 'RFID TIMEOUT';  // plat terbaca, kartu tidak di-tap
+    return {
+      id: r.id,
+      ts: new Date(r.created_at),
+      name: (unreg || rfidTimeout) ? '-' : (r.name || 'Civitas Untirta'),
+      plate: r.plate,
+      category: unreg ? 'Belum Terdaftar' : rfidTimeout ? 'RFID Tidak Di-tap' : (r.category || 'STUDENT'),
+      unregistered: unreg,
+      dir: r.direction || 'IN',
+      conf: Math.round(Number(r.confidence) || 90),
+      status: r.status || 'TERDAFTAR',
+      nim_nip: rawNim,
+      scanned_rfid: scannedRfid,
+      method: r.method || 'ALPR',
+      uuid: r.client_uuid || null
+    };
   }
 
   async function loadVehicles() {
@@ -4407,7 +4510,12 @@ body.role-limited .hmi-hit{display:none}
     $('#vl-q').addEventListener('input', onQ);
     $('#vl-cat').addEventListener('change', function () { state.filters.cat = this.value; state.page = 1; renderVehicleLog(); });
     $('#vl-per').addEventListener('change', function () { state.perPage = Number(this.value) || 10; state.page = 1; renderVehicleLog(); });
+    $('#vl-prev').addEventListener('click', function () { shiftVl(-1); });
+    $('#vl-next').addEventListener('click', function () { shiftVl(1); });
+    $('#vl-latest').addEventListener('click', function () { setVlPick(null); });
+    ['#vl-date', '#vl-hour'].forEach(function (sel) { $(sel).addEventListener('change', setVlFromInputs); });
     $('#vl-reset').addEventListener('click', function () {
+      state.vlPick = null;
       state.filters = { q: '', cat: 'ALL' };
       state.sort = { key: 'time', dir: 'desc' };
       state.page = 1;

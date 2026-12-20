@@ -267,6 +267,12 @@ class LocalDB:
     def list_logs(self, limit=150):
         return self._query("SELECT * FROM vehicle_logs ORDER BY created_at DESC, id DESC LIMIT %s", (int(limit),))
 
+    def list_logs_range(self, since, until, limit=5000):
+        """Semua log dalam rentang [since, until), terbaru dulu — untuk pemilih tanggal/jam Vehicle Log."""
+        return self._query(
+            "SELECT * FROM vehicle_logs WHERE created_at >= %s AND created_at < %s "
+            "ORDER BY created_at DESC, id DESC LIMIT %s", (since, until, int(limit)))
+
     def list_out_times(self, since, until, limit=50000):
         """Waktu (created_at) semua kendaraan keluar dalam rentang [since, until) — untuk grafik Trendline."""
         rows = self._query(

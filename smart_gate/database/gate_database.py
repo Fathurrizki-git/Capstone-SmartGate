@@ -210,6 +210,9 @@ class GateDatabase:
     def list_logs(self, limit=150):
         return self.local.list_logs(min(max(int(limit), 1), 1000))
 
+    def list_logs_range(self, since, until):
+        return self.local.list_logs_range(since, until)
+
     def list_out_times(self, since, until):
         return self.local.list_out_times(since, until)
 

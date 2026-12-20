@@ -11,6 +11,7 @@ Endpoint (semua kecuali /api/login & /api/public/* wajib header  Authorization: 
   POST /api/logout
   GET  /api/me                                            -> {user}
   GET  /api/logs?limit=150                                -> {logs}
+  GET  /api/logs?since=<ISO>&until=<ISO>                  -> {logs} semua log dalam rentang (Vehicle Log, maks 5000)
   GET  /api/logs/trend?since=<ISO>&until=<ISO>            -> {times} (created_at kendaraan OUT, untuk Trendline)
   GET  /api/vehicles                                      -> {vehicles}
   POST /api/vehicles         {id?, plate, owner, category, nim_nip, rfid_uid} -> {vehicle}
@@ -189,6 +190,15 @@ def handle(handler, method: str, path: str, db):
         if method == "POST" and path == "/api/logout":
             db.logout(token)
             return send_json(handler, 200, {"ok": True})
+        if method == "GET" and path == "/api/logs" and ("since" in query or "until" in query):
+            try:
+                since = _parse_iso(query.get("since", [""])[0])
+                until = _parse_iso(query.get("until", [""])[0])
+            except ValueError:
+                return send_json(handler, 400, {"error": "Parameter since/until harus format ISO 8601."})
+            if until <= since or (until - since).days > 62:
+                return send_json(handler, 400, {"error": "Rentang waktu tidak valid (maksimal 62 hari)."})
+            return send_json(handler, 200, {"logs": [_log_out(r) for r in db.list_logs_range(since, until)]})
         if method == "GET" and path == "/api/logs":
             limit = int(query.get("limit", ["150"])[0])
             return send_json(handler, 200, {"logs": [_log_out(r) for r in db.list_logs(limit)]})
