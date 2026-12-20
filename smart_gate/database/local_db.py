@@ -27,7 +27,7 @@ except ImportError:
 
 SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "local_schema.sql")
 VEHICLE_FIELDS = ("plate", "owner", "category", "nim_nip", "rfid_uid")
-LOG_FIELDS = ("plate", "name", "category", "nim_nip", "status", "method", "direction", "confidence", "region")
+LOG_FIELDS = ("plate", "name", "category", "nim_nip", "status", "method", "direction", "confidence", "region", "rfid_uid")
 # Status log kejadian gagal sebelum verifikasi (bukan kendaraan keluar; tidak dihitung di Trendline)
 GATE_EVENT_STATUSES = ("RFID TIMEOUT",)
 
@@ -253,9 +253,10 @@ class LocalDB:
         values["region"] = values["region"] or "id"
         values["client_uuid"] = str(uuid.uuid4())
         row = self._query(
-            """INSERT INTO vehicle_logs (client_uuid, plate, name, category, nim_nip, status, method, direction, confidence, region)
+            """INSERT INTO vehicle_logs (client_uuid, plate, name, category, nim_nip, status, method, direction, confidence,
+                                         region, rfid_uid)
                VALUES (%(client_uuid)s, %(plate)s, %(name)s, %(category)s, %(nim_nip)s, %(status)s, %(method)s,
-                       %(direction)s, %(confidence)s, %(region)s) RETURNING *""",
+                       %(direction)s, %(confidence)s, %(region)s, %(rfid_uid)s) RETURNING *""",
             values, one=True)
         if row:
             try:

@@ -34,6 +34,7 @@ def _unregistered(plate_text: str, rfid_uid: str = "", reason: str = "UNREGISTER
         "category": "ACADEMIC COMMUNITY",
         "nim_nip": "-",
         "rfid_uid": rfid_uid or "",
+        "scanned_rfid": clean_rfid(rfid_uid),  # UID yang di-tap di gerbang (disimpan ke vehicle_logs.rfid_uid)
         "needs_rfid_bind": False,
         "status": "TIDAK TERDAFTAR",
         "reason": reason,
@@ -102,10 +103,11 @@ class GateDatabase:
 
         info = self.lookup_vehicle(plate_text)
         if not info["matched"]:
-            info.update(rfid_uid=target_rfid)
+            info.update(rfid_uid=target_rfid, scanned_rfid=target_rfid)
             return info
 
-        result = {**info, "verified": False, "auto_bound": False, "rfid_uid": target_rfid}
+        # scanned_rfid = kartu yang benar-benar di-tap; hanya ini yang dicatat sebagai UID di log
+        result = {**info, "verified": False, "auto_bound": False, "rfid_uid": target_rfid, "scanned_rfid": target_rfid}
 
         # KASUS A: Kendaraan baru daftar mandiri (rfid_uid masih kosong) -> AUTO-BIND
         if not info["rfid_uid"]:
@@ -152,6 +154,8 @@ class GateDatabase:
             "direction": direction,
             "confidence": conf_val,
             "region": region,
+            # Hanya UID hasil tap (verify_dual_auth); buka manual / data kendaraan terdaftar tidak ikut tercatat
+            "rfid_uid": clean_rfid(info.get("scanned_rfid")) or None,
         }
 
         if info.get("matched"):

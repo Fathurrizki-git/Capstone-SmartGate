@@ -455,11 +455,18 @@ body.role-limited .admin-only{display:none!important}
 /* Tabel lebar kolom tetap (Vehicle Log, Dashboard, Registered Vehicles): lebar diatur <colgroup>,
    nama/kategori/status turun ke baris berikutnya (td.wrap); teks lain yang terlalu panjang dipotong "..."
    dengan teks lengkap di tooltip (title) */
-.table.fixed{table-layout:fixed;min-width:1000px}
+.table.fixed{table-layout:fixed;min-width:1100px}
 .table.fixed th,.table.fixed td{overflow:hidden;text-overflow:ellipsis}
 .table.fixed td .plate{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
 .table.fixed .conf{min-width:0}
 .table.fixed td.wrap{white-space:normal}
+/* Badge status log (nilai kolom vehicle_logs.status) */
+.st-pill{display:inline-block;max-width:100%;padding:4px 10px;border-radius:99px;font-size:11px;font-weight:700;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;
+  color:var(--graygray-400);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14)}
+.st-pill.ok{color:#42f5b3;background:rgba(1,181,116,.16);border-color:rgba(1,181,116,.35)}
+.st-pill.mismatch{color:#ff7a7d;background:rgba(255,56,60,.16);border-color:rgba(255,56,60,.4)}
+.st-pill.unreg{color:#ffc46a;background:rgba(255,181,71,.16);border-color:rgba(255,181,71,.35)}
+.st-pill.timeout{color:var(--yellow);background:rgba(255,216,77,.12);border-color:rgba(255,216,77,.3)}
 .table .empty td{text-align:center;color:var(--graygray-400);padding:40px 12px;cursor:default}
 .plate{display:inline-block;padding:3px 8px;border-radius:6px;background:#0d0d0d;border:1px solid #444;font-weight:700;letter-spacing:1px;font-size:13px}
 .conf{display:flex;flex-direction:column;gap:6px;min-width:130px}
@@ -894,8 +901,8 @@ body.role-limited .hmi-hit{display:none}
           </div>
           <div class="table-wrap">
             <table class="table fixed">
-              <colgroup><col style="width:5%"><col style="width:10%"><col style="width:9%"><col style="width:20%"><col style="width:14%"><col style="width:12%"><col style="width:18%"><col style="width:12%"></colgroup>
-              <thead><tr><th>NO</th><th>DATE</th><th>TIME</th><th>NAME</th><th>LICENSE PLATE</th><th>UID RFID</th><th>CATEGORY</th><th>CONFIDENCE</th></tr></thead>
+              <colgroup><col style="width:5%"><col style="width:10%"><col style="width:10%"><col style="width:15%"><col style="width:11%"><col style="width:11%"><col style="width:14%"><col style="width:13%"><col style="width:11%"></colgroup>
+              <thead><tr><th>NO</th><th>DATE</th><th>TIME</th><th>NAME</th><th>LICENSE PLATE</th><th>UID RFID</th><th>STATUS</th><th>CATEGORY</th><th>CONFIDENCE</th></tr></thead>
               <tbody id="dash-log"></tbody>
             </table>
           </div>
@@ -979,7 +986,7 @@ body.role-limited .hmi-hit{display:none}
         </div>
         <div class="table-wrap">
           <table class="table fixed" id="vl-table">
-            <colgroup><col style="width:5%"><col style="width:10%"><col style="width:9%"><col style="width:20%"><col style="width:14%"><col style="width:12%"><col style="width:18%"><col style="width:12%"></colgroup>
+            <colgroup><col style="width:5%"><col style="width:10%"><col style="width:10%"><col style="width:15%"><col style="width:11%"><col style="width:11%"><col style="width:14%"><col style="width:13%"><col style="width:11%"></colgroup>
             <thead><tr>
               <th data-sort="no">NO<span class="arr">&#9660;</span></th>
               <th data-sort="date">DATE<span class="arr">&#9660;</span></th>
@@ -987,6 +994,7 @@ body.role-limited .hmi-hit{display:none}
               <th data-sort="name">NAME<span class="arr">&#9660;</span></th>
               <th data-sort="plate">LICENSE PLATE<span class="arr">&#9660;</span></th>
               <th data-sort="uid">UID RFID<span class="arr">&#9660;</span></th>
+              <th data-sort="status">STATUS<span class="arr">&#9660;</span></th>
               <th data-sort="category">CATEGORY<span class="arr">&#9660;</span></th>
               <th data-sort="conf">CONFIDENCE<span class="arr">&#9660;</span></th>
             </tr></thead>
@@ -1733,7 +1741,7 @@ body.role-limited .hmi-hit{display:none}
       id: l.id,
       ts: l.ts,
       plate: l.plate,
-      rfid: l.scanned_rfid || '',
+      rfid: l.tapped_rfid || '',
       key: alertKey(l),
       read: false,              // diisi buildAlerts() dari cache browser
       canOpen: true,
@@ -2353,14 +2361,21 @@ body.role-limited .hmi-hit{display:none}
   // UID RFID per baris log: kartu yang di-tap (kendaraan tidak terdaftar) atau UID kendaraan terdaftar
   var rfidByPlate = { src: null, map: {} };
   function plateKey(p) { return String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  // UID di tabel log: kartu yang di-tap (vehicle_logs.rfid_uid). Log lama tanpa UID tap memakai UID terdaftar
+  // milik plat, kecuali TIDAK COCOK: UID terdaftar justru bukan kartu yang di-tap, jadi tampil "-".
   function logUid(l) {
-    if (l.scanned_rfid) return l.scanned_rfid;
-    if (l.unregistered) return '';
+    if (l.tapped_rfid) return l.tapped_rfid;
+    if (l.unregistered || l.status === 'TIDAK COCOK') return '';
     if (rfidByPlate.src !== state.vehicles) {
       rfidByPlate = { src: state.vehicles, map: {} };
       (state.vehicles || []).forEach(function (v) { if (v.rfid_uid) rfidByPlate.map[plateKey(v.plate)] = String(v.rfid_uid); });
     }
     return rfidByPlate.map[plateKey(l.plate)] || '';
+  }
+  var STATUS_PILL = { 'TERDAFTAR': 'ok', 'TIDAK COCOK': 'mismatch', 'TIDAK TERDAFTAR': 'unreg', 'RFID TIMEOUT': 'timeout' };
+  function statusPill(s) {
+    s = s || 'TERDAFTAR';
+    return '<span class="st-pill ' + (STATUS_PILL[s] || '') + '" title="' + esc(s) + '">' + esc(s) + '</span>';
   }
   function logRowHTML(l, no) {
     var low = l.conf < 80;
@@ -2371,6 +2386,7 @@ body.role-limited .hmi-hit{display:none}
       '<td class="wrap">' + esc(l.name) + '</td>' +
       '<td><span class="plate" title="' + esc(l.plate) + '">' + esc(l.plate) + '</span></td>' +
       '<td>' + (logUid(l) ? '<code class="uid">' + esc(logUid(l)) + '</code>' : '<span class="muted">-</span>') + '</td>' +
+      '<td>' + statusPill(l.status) + '</td>' +
       '<td class="wrap">' + esc(l.category) + '</td>' +
       '<td><div class="conf' + (low ? ' low' : '') + '"><span>' + l.conf + '%</span><div class="bar"><i style="width:' + l.conf + '%"></i></div></div></td>' +
       '</tr>';
@@ -2452,7 +2468,7 @@ body.role-limited .hmi-hit{display:none}
     // recent log
     var recent = state.logs.slice(0, 6);
     $('#dash-log').innerHTML = recent.length ? recent.map(function (l, i) { return logRowHTML(l, i + 1); }).join('')
-      : '<tr class="empty"><td colspan="8">Belum ada data kendaraan.</td></tr>';
+      : '<tr class="empty"><td colspan="9">Belum ada data kendaraan.</td></tr>';
 
     updateClockDisplays();
   }
@@ -2600,7 +2616,7 @@ body.role-limited .hmi-hit{display:none}
       no: function (l) { return l.id; }, date: function (l) { return startOfDay(l.ts).getTime(); },
       time: function (l) { return l.ts.getTime(); },
       name: function (l) { return l.name.toLowerCase(); }, plate: function (l) { return l.plate; },
-      uid: function (l) { return logUid(l); },
+      uid: function (l) { return logUid(l); }, status: function (l) { return l.status || ''; },
       category: function (l) { return l.category; }, conf: function (l) { return l.conf; }
     }[key] || function (l) { return l.id; };
     rows.sort(function (a, b) {
@@ -2636,7 +2652,7 @@ body.role-limited .hmi-hit{display:none}
     var slice = rows.slice(startIdx, startIdx + per);
     $('#vl-body').innerHTML = slice.length
       ? slice.map(function (l, i) { return logRowHTML(l, startIdx + i + 1); }).join('')
-      : '<tr class="empty"><td colspan="8">' + (waiting ? 'Memuat data periode ini...'
+      : '<tr class="empty"><td colspan="9">' + (waiting ? 'Memuat data periode ini...'
         : state.vlPick && vlCache.error ? 'Gagal memuat data periode ini. Coba lagi beberapa saat.'
         : 'Tidak ada data yang cocok dengan filter.') + '</td></tr>';
     $('#vl-info').textContent = (total ? ('Menampilkan ' + (startIdx + 1) + ' - ' + (startIdx + slice.length) + ' dari ' + total + ' data') : 'Menampilkan 0 data')
@@ -4042,7 +4058,8 @@ body.role-limited .hmi-hit{display:none}
       conf: Math.round(Number(r.confidence) || 90),
       status: r.status || 'TERDAFTAR',
       nim_nip: rawNim,
-      scanned_rfid: scannedRfid,
+      scanned_rfid: scannedRfid,          // UID tap kendaraan tidak terdaftar (dipakai Quick Registration)
+    tapped_rfid: String(r.rfid_uid || '').trim() || scannedRfid,  // UID kartu yang di-tap (kolom UID RFID)
       method: r.method || 'ALPR',
       uuid: r.client_uuid || null
     };

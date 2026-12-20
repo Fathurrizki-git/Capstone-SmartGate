@@ -61,8 +61,11 @@ CREATE TABLE IF NOT EXISTS vehicle_logs (
   method VARCHAR(20) DEFAULT 'ALPR',
   direction VARCHAR(10) DEFAULT 'OUT',
   confidence NUMERIC(5, 2) NOT NULL,
-  region VARCHAR(20) DEFAULT 'id'
+  region VARCHAR(20) DEFAULT 'id',
+  rfid_uid VARCHAR(50)                         -- UID kartu yang di-tap di gerbang (bukan UID terdaftar); NULL = tidak di-tap
 );
+-- Database lama: tambah kolom UID yang di-tap (log lama tetap NULL karena UID-nya tidak pernah tersimpan)
+ALTER TABLE vehicle_logs ADD COLUMN IF NOT EXISTS rfid_uid VARCHAR(50);
 
 -- Database lama: perbarui daftar kategori yang diizinkan (tambah OTHERS). Aman dijalankan ulang.
 ALTER TABLE registered_vehicles DROP CONSTRAINT IF EXISTS registered_vehicles_category_check;
