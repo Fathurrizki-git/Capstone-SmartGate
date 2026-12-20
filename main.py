@@ -769,7 +769,9 @@ class SmartParkingExitGate:
 
         annotated = draw_results(frame.copy(), [best])
         if config.SAVE_RESULTS:
-            fname = os.path.join(config.OUTPUT_DIR, f"exit_{int(time.time())}.jpg")
+            # Nama = exit_<YYYYMMDD>_<HHMMSS>_<plat> waktu lokal (contoh: exit_20261217_175340_A2677DD.jpg)
+            plate_name = "".join(c for c in plate_text.upper() if c.isalnum()) or "TANPA_PLAT"
+            fname = os.path.join(config.OUTPUT_DIR, f"exit_{time.strftime('%Y%m%d_%H%M%S')}_{plate_name}.jpg")
             cv2.imwrite(fname, annotated)
 
         print(f"  [ALPR OK \u2705] Plat terdeteksi: {plate_text} (Akurasi: {conf:.0%})")

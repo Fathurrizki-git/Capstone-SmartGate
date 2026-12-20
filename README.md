@@ -476,7 +476,7 @@ main/
 │       └── uji_lcd_esp32.ino         #   Firmware khusus diagnostik LCD dengan balasan konfirmasi waktu tulis
 │
 ├── uji_alpr/                         # Contoh sampel citra kendaraan untuk pengujian CLI (--image)
-└── output/                           # Direktori penyimpanan otomatis tangkapan kamera (latest_capture.jpg & exit_*.jpg)
+└── output/                           # Direktori penyimpanan otomatis tangkapan kamera (latest_capture.jpg & exit_YYYYMMDD_HHMMSS_PLAT.jpg)
 ```
 
 ---

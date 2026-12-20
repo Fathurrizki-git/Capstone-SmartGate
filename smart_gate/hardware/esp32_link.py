@@ -23,9 +23,11 @@ Pesan ESP32 -> Mini PC:
   PONG, ERR:<pesan>
   ERR:BTN_FAULT              -> push button (NO) ditekan terus / nyangkut / korsleting; EVT:BTN:1 ditahan
   EVT:BTN_OK                 -> push button kembali normal setelah BTN_FAULT
-  LOG,<nama>,<nilai>         -> data pengukuran skripsi (firmware LOG_AKTIF 1), disimpan ke LOG_DATA_FILE
+  LOG,<millis>,<nama>,<nilai...> -> data pengukuran skripsi (firmware LOG_AKTIF 1), disimpan ke LOG_DATA_FILE
+                                kolom setelah <nilai> = info (boleh berisi koma, misal teks LCD)
 """
 
+import csv
 import os
 import time
 import threading
@@ -49,6 +51,7 @@ KNOWN_USB_VIDS = {
 
 # Data pengukuran skripsi dari firmware (baris LOG,...), dibuka di Excel lewat Data > From Text/CSV
 LOG_DATA_FILE = os.path.join(PROJECT_ROOT, "logs", "data_skripsi.csv")
+LOG_DATA_HEADER = ["waktu_pc", "millis_esp", "nama", "nilai", "info"]
 
 # Kode mode selektor MAN-OFF-AUTO dari firmware (ERROR = kedua kontak tertutup bersamaan)
 GATE_MODES = {"0": "OFF", "1": "AUTO", "2": "MANUAL", "3": "ERROR"}
@@ -222,20 +225,48 @@ class ESP32Link:
             self._save_log(line)
 
     def _save_log(self, line: str):
-        """Simpan satu baris LOG,<nama>,<nilai> dari firmware ke LOG_DATA_FILE beserta jam Mini PC."""
-        parts = line.split(",")
-        if len(parts) != 3 or not parts[2].isdigit():
+        """
+        Simpan satu baris LOG dari firmware ke LOG_DATA_FILE beserta jam Mini PC.
+        Format: LOG,<millis>,<nama>,<nilai>[,<info>]; info boleh berisi koma (teks LCD) dan disimpan utuh.
+        Format lama LOG,<nama>,<nilai> (firmware sebelum ada millis) tetap diterima dengan millis_esp kosong.
+        """
+        parts = line.strip().split(",", 4)
+        if len(parts) >= 4 and parts[1].isdigit():
+            millis, nama, nilai = parts[1], parts[2], parts[3]
+            info = parts[4] if len(parts) == 5 else ""
+        elif len(parts) == 3 and not parts[1].isdigit():
+            millis, nama, nilai, info = "", parts[1], parts[2], ""
+        else:
+            return
+        if parts[0] != "LOG" or not nama:
             return
         now = time.time()
         stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)) + f".{int(now * 1000) % 1000:03d}"
         try:
             os.makedirs(os.path.dirname(LOG_DATA_FILE), exist_ok=True)
-            with open(LOG_DATA_FILE, "a", encoding="utf-8") as f:
+            self._rotate_old_log_file()
+            with open(LOG_DATA_FILE, "a", encoding="utf-8", newline="") as f:
+                writer = csv.writer(f)
                 if f.tell() == 0:
-                    f.write("waktu,nama,nilai\n")
-                f.write(f"{stamp},{parts[1]},{parts[2]}\n")
+                    writer.writerow(LOG_DATA_HEADER)
+                writer.writerow([stamp, millis, nama, nilai, info])
         except OSError as e:
             print(f"[WARN] Data pengukuran gagal disimpan ke {LOG_DATA_FILE}: {e}")
+
+    def _rotate_old_log_file(self):
+        """File CSV dengan header lama (waktu,nama,nilai) diganti nama agar kolomnya tidak tercampur."""
+        if getattr(self, "_log_file_checked", False):
+            return
+        self._log_file_checked = True
+        try:
+            with open(LOG_DATA_FILE, encoding="utf-8", newline="") as f:
+                header = next(csv.reader(f), None)
+        except FileNotFoundError:
+            return
+        if header and header != LOG_DATA_HEADER:
+            old = LOG_DATA_FILE[:-4] + time.strftime("_format_lama_%Y%m%d_%H%M%S.csv")
+            os.replace(LOG_DATA_FILE, old)
+            print(f"[WARN] {LOG_DATA_FILE} memakai kolom lama, dipindahkan ke {old}")
 
     def send(self, command: str) -> bool:
         """Kirim satu baris perintah ke ESP32."""
