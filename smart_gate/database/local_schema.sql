@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS vehicle_logs (
 );
 -- Database lama: tambah kolom UID yang di-tap (log lama tetap NULL karena UID-nya tidak pernah tersimpan)
 ALTER TABLE vehicle_logs ADD COLUMN IF NOT EXISTS rfid_uid VARCHAR(50);
+-- Database lama: log buka manual dulu tercatat TERDAFTAR, sekarang berstatus MANUAL (aman dijalankan ulang)
+UPDATE vehicle_logs SET status = 'MANUAL' WHERE method IN ('MANUAL', 'WEB_MANUAL') AND status <> 'MANUAL';
 
 -- Database lama: perbarui daftar kategori yang diizinkan (tambah OTHERS). Aman dijalankan ulang.
 ALTER TABLE registered_vehicles DROP CONSTRAINT IF EXISTS registered_vehicles_category_check;

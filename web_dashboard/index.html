@@ -468,6 +468,7 @@ body.role-limited .admin-only{display:none!important}
 .st-pill.ok{color:#42f5b3;background:rgba(1,181,116,.16);border-color:rgba(1,181,116,.35)}
 .st-pill.mismatch{color:#ff7a7d;background:rgba(255,56,60,.16);border-color:rgba(255,56,60,.4)}
 .st-pill.unreg{color:#ffc46a;background:rgba(255,181,71,.16);border-color:rgba(255,181,71,.35)}
+.st-pill.manual{color:#7cb8ff;background:rgba(0,117,255,.18);border-color:rgba(0,117,255,.45)}
 .st-pill.timeout{color:var(--yellow);background:rgba(255,216,77,.12);border-color:rgba(255,216,77,.3)}
 .table .empty td{text-align:center;color:var(--graygray-400);padding:40px 12px;cursor:default}
 .plate{display:inline-block;padding:3px 8px;border-radius:6px;background:#0d0d0d;border:1px solid #444;font-weight:700;letter-spacing:1px;font-size:13px}
@@ -2211,10 +2212,10 @@ body.role-limited .hmi-hit{display:none}
 
   // Data grafik: jumlah kendaraan keluar (gerbang keluar saja)
   // Kendaraan keluar: semua log arah OUT kecuali kejadian RFID tidak di-tap (kendaraan tidak lewat)
-  // Kendaraan keluar (Trendline & grafik Dashboard) = palang benar-benar terbuka: status TERDAFTAR
-  // (plat + RFID cocok, juga buka manual). TIDAK COCOK / TIDAK TERDAFTAR / RFID TIMEOUT tidak dihitung.
+  // Kendaraan keluar (Trendline & grafik Dashboard) = palang benar-benar terbuka: TERDAFTAR (plat + RFID cocok)
+  // atau MANUAL (buka manual). TIDAK COCOK / TIDAK TERDAFTAR / RFID TIMEOUT tidak dihitung.
   // Harus sama dengan OUT_STATUSES di local_db.py.
-  function isOut(l) { return l.dir !== 'IN' && l.status === 'TERDAFTAR'; }
+  function isOut(l) { return l.dir !== 'IN' && (l.status === 'TERDAFTAR' || l.status === 'MANUAL'); }
   // Grafik Dashboard: per jam hari ini (dari log yang sudah dimuat)
   function trendData() {
     var now = new Date(), labels = [], tips = [], outD = [], i;
@@ -2394,7 +2395,7 @@ body.role-limited .hmi-hit{display:none}
     var v = logVehicle(l);
     return v && v.category ? v.category : '-';
   }
-  var STATUS_PILL = { 'TERDAFTAR': 'ok', 'TIDAK COCOK': 'mismatch', 'TIDAK TERDAFTAR': 'unreg', 'RFID TIMEOUT': 'timeout' };
+  var STATUS_PILL = { 'TERDAFTAR': 'ok', 'MANUAL': 'manual', 'TIDAK COCOK': 'mismatch', 'TIDAK TERDAFTAR': 'unreg', 'RFID TIMEOUT': 'timeout' };
   function statusPill(s) {
     s = s || 'TERDAFTAR';
     return '<span class="st-pill ' + (STATUS_PILL[s] || '') + '" title="' + esc(s) + '">' + esc(s) + '</span>';
@@ -4261,7 +4262,7 @@ body.role-limited .hmi-hit{display:none}
       category: targetCategory,
       dir: 'OUT',
       conf: 100,
-      status: 'TERDAFTAR',
+      status: 'MANUAL',
       nim_nip: targetNim,
       method: 'WEB_MANUAL'
     };

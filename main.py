@@ -381,7 +381,7 @@ class SmartParkingExitGate:
             "owner_name": "Tamu (Buka Manual)",
             "category": "ACADEMIC COMMUNITY",
             "nim_nip": "-",
-            "status": "TERDAFTAR",
+            "status": "MANUAL",
             "confidence": 100.0
         }
         self.db.log_vehicle(
@@ -415,7 +415,7 @@ class SmartParkingExitGate:
         vehicle = self.db.lookup_vehicle(plate) if plate and plate != "MANUAL-WEB" else {"matched": False}
 
         if vehicle.get("matched"):
-            manual_info = {**vehicle, "confidence": 100.0}
+            manual_info = {**vehicle, "status": "MANUAL", "confidence": 100.0}
         else:
             manual_info = {
                 "matched": True,
@@ -423,7 +423,7 @@ class SmartParkingExitGate:
                 "owner_name": f"Tamu (Web: {operator})",
                 "category": "ACADEMIC COMMUNITY",
                 "nim_nip": "-",
-                "status": "TERDAFTAR",
+                "status": "MANUAL",
                 "confidence": 100.0
             }
         self.db.log_vehicle(

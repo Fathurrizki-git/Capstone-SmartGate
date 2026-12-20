@@ -29,8 +29,8 @@ SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "local_sc
 VEHICLE_FIELDS = ("plate", "owner", "category", "nim_nip", "rfid_uid")
 LOG_FIELDS = ("plate", "name", "category", "nim_nip", "status", "method", "direction", "confidence", "region", "rfid_uid")
 # Status log yang dihitung kendaraan keluar di Trendline: hanya palang yang benar-benar terbuka
-# (plat + RFID cocok, juga buka manual yang dicatat TERDAFTAR). TIDAK COCOK / TIDAK TERDAFTAR / RFID TIMEOUT tidak dihitung.
-OUT_STATUSES = ("TERDAFTAR",)
+# (TERDAFTAR = plat + RFID cocok, MANUAL = buka manual). TIDAK COCOK / TIDAK TERDAFTAR / RFID TIMEOUT tidak dihitung.
+OUT_STATUSES = ("TERDAFTAR", "MANUAL")
 # Metode log buka palang manual (push button & dashboard) — halaman Manual Open Log
 MANUAL_METHODS = ("MANUAL", "WEB_MANUAL")
 
