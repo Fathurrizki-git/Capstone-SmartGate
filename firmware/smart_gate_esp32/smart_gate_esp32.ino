@@ -30,7 +30,8 @@
  *       Lampu pilot 12V memakai kontak selektor yang TERPISAH, tidak lewat ESP32.
  *   Motor Servo Palang (Signal)            -> GPIO13 (PWM 50Hz)
  *       Kecepatan buka/tutup diatur SERVO_SPEED_BUKA_DPS / SERVO_SPEED_TUTUP_DPS (gerak bertahap).
- *       Gerak pertama setelah boot tetap langsung ke tujuan karena posisi awal belum diketahui.
+ *       Posisi terakhir disimpan di flash (SERVO_INGAT_POSISI) agar gerak pertama setelah boot
+ *       juga bertahap. Hanya jika belum ada data tersimpan, gerak pertama langsung ke tujuan.
  *   Relay Buzzer Flash 12V (Kontak NO)     -> GPIO26 (Active LOW)
  *   LCD I2C 20x4                           -> SDA GPIO4, SCL GPIO22 (SDA dipindah dari GPIO21)
  *
@@ -49,6 +50,7 @@
 #include <Wire.h>
 #include <ESP32Servo.h>
 #include <LiquidCrystal_I2C.h>
+#include <Preferences.h>
 
 // ── Pemetaan Pin ─────────────────────────────────
 #define PIN_IR_BEFORE   32
@@ -74,9 +76,12 @@ const uint32_t SERVO_SETTLE_MS    = 1500;    // Waktu servo mencapai posisi sebe
 const bool     SERVO_DETACH_IDLE  = false;
 // Kecepatan gerak palang (derajat per detik). Waktu gerak ~ 79 derajat / kecepatan.
 // 40 -> ~2,0 dtk, 30 -> ~2,6 dtk, 20 -> ~4 dtk. >= 300 sama dengan kecepatan penuh servo.
-const float    SERVO_SPEED_BUKA_DPS  = 40.0f;  // Membuka (sudut naik)
-const float    SERVO_SPEED_TUTUP_DPS = 30.0f;  // Menutup (sudut turun)
+const float    SERVO_SPEED_BUKA_DPS  = 60.0f;  // Membuka (sudut naik)
+const float    SERVO_SPEED_TUTUP_DPS = 50.0f;  // Menutup (sudut turun)
 const uint16_t SERVO_STEP_MS         = 20;     // Interval satu langkah (= periode PWM 50 Hz)
+// true = posisi palang terakhir disimpan di flash (NVS) setiap kali palang selesai bergerak, sehingga
+// gerak pertama setelah boot juga memakai kecepatan di atas. false = gerak pertama langsung ke tujuan.
+const bool     SERVO_INGAT_POSISI    = true;
 const uint32_t IR_DEBOUNCE_MS     = 30;
 const uint32_t BUTTON_DEBOUNCE_MS = 50;
 const uint32_t MODE_DEBOUNCE_MS   = 100;     // Selektor mode MAN-OFF-AUTO
@@ -267,6 +272,23 @@ uint32_t servoDetachAt = 0;
 float    servoPos      = -1.0f;  // Posisi yang terakhir ditulis (derajat); -1 = belum diketahui sejak boot
 int      servoTarget   = 0;      // Sudut tujuan dari perintah SERVO: terakhir
 uint32_t servoLastStep = 0;
+Preferences servoPrefs;          // Penyimpanan posisi di flash (NVS), namespace "smartgate"
+float    servoSaved    = -1.0f;  // Posisi yang terakhir disimpan ke flash
+
+void servoSavePos() {
+  // Disimpan hanya saat palang berhenti dan posisinya berubah (2 kali per siklus buka-tutup),
+  // jadi penulisan flash tetap sedikit
+  if (!SERVO_INGAT_POSISI || fabsf(servoPos - servoSaved) < 0.5f) return;
+  servoPrefs.putFloat("servo_pos", servoPos);
+  servoSaved = servoPos;
+}
+
+void servoLoadPos() {
+  if (!SERVO_INGAT_POSISI) return;
+  servoPrefs.begin("smartgate", false);
+  float p = servoPrefs.getFloat("servo_pos", -1.0f);
+  if (p >= 0.0f && p <= 180.0f) servoPos = servoSaved = p;
+}
 
 void servoWriteDeg(float deg) {
   // writeMicroseconds memberi resolusi lebih halus daripada write() yang per 1 derajat
@@ -279,14 +301,17 @@ void moveServo(int angle) {
   if (!servoAttached) {
     gateServo.attach(PIN_SERVO, SERVO_MIN_US, SERVO_MAX_US);
     servoAttached = true;
+    // Posisi tersimpan diketahui: tahan palang di posisi itu dulu, lalu bergerak bertahap ke tujuan
+    if (servoPos >= 0) servoWriteDeg(servoPos);
   }
   servoTarget = angle;
   if (servoPos < 0) {
-    // Perintah pertama setelah boot: posisi palang belum diketahui. Langsung ke tujuan agar palang
+    // Posisi palang belum diketahui (belum ada data tersimpan): langsung ke tujuan agar palang
     // tidak lebih dulu ditarik ke posisi tebakan (misal turun ke 0 saat sebenarnya terbuka).
     servoPos = angle;
     servoWriteDeg(servoPos);
     servoDetachAt = millis() + SERVO_SETTLE_MS;
+    servoSavePos();
   }
   servoLastStep = millis();
 }
@@ -304,7 +329,10 @@ void updateServo() {
     if (fabsf(sisa) <= step) servoPos = servoTarget;
     else                     servoPos += (sisa > 0 ? step : -step);
     servoWriteDeg(servoPos);
-    if (servoPos == servoTarget) servoDetachAt = now + SERVO_SETTLE_MS;
+    if (servoPos == servoTarget) {
+      servoDetachAt = now + SERVO_SETTLE_MS;
+      servoSavePos();
+    }
   }
 
   if (SERVO_DETACH_IDLE && servoAttached && servoPos == servoTarget &&
@@ -559,6 +587,7 @@ void setup() {
   // Tanpa ESP32PWM::allocateTimer(): library memilih timer sendiri (sama dengan sketch uji servo).
   // attach() baru dipanggil saat perintah SERVO: pertama, jadi palang tetap diam saat boot.
   gateServo.setPeriodHertz(50);
+  servoLoadPos();  // Baca posisi palang terakhir dari flash (palang tetap tidak digerakkan saat boot)
 
   lcdLines[0] = padLine(" GERBANG KELUAR FT  ");
   lcdLines[1] = padLine("  UNTIRTA CILEGON   ");
