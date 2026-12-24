@@ -29,6 +29,8 @@
  *       Keduanya terbuka = OFF (juga jika kabel putus), keduanya tertutup = ERROR.
  *       Lampu pilot 12V memakai kontak selektor yang TERPISAH, tidak lewat ESP32.
  *   Motor Servo Palang (Signal)            -> GPIO13 (PWM 50Hz)
+ *       Kecepatan buka/tutup diatur SERVO_SPEED_BUKA_DPS / SERVO_SPEED_TUTUP_DPS (gerak bertahap).
+ *       Gerak pertama setelah boot tetap langsung ke tujuan karena posisi awal belum diketahui.
  *   Relay Buzzer Flash 12V (Kontak NO)     -> GPIO26 (Active LOW)
  *   LCD I2C 20x4                           -> SDA GPIO4, SCL GPIO22 (SDA dipindah dari GPIO21)
  *
@@ -70,6 +72,11 @@ const uint32_t SERVO_SETTLE_MS    = 1500;    // Waktu servo mencapai posisi sebe
 // jalan; servo menahan palang). true = sinyal dilepas setelah SERVO_SETTLE_MS: pada ESP32Servo + core 3.x
 // siklus attach/detach berulang bisa membuat servo tidak merespons perintah berikutnya.
 const bool     SERVO_DETACH_IDLE  = false;
+// Kecepatan gerak palang (derajat per detik). Waktu gerak ~ 79 derajat / kecepatan.
+// 40 -> ~2,0 dtk, 30 -> ~2,6 dtk, 20 -> ~4 dtk. >= 300 sama dengan kecepatan penuh servo.
+const float    SERVO_SPEED_BUKA_DPS  = 40.0f;  // Membuka (sudut naik)
+const float    SERVO_SPEED_TUTUP_DPS = 30.0f;  // Menutup (sudut turun)
+const uint16_t SERVO_STEP_MS         = 20;     // Interval satu langkah (= periode PWM 50 Hz)
 const uint32_t IR_DEBOUNCE_MS     = 30;
 const uint32_t BUTTON_DEBOUNCE_MS = 50;
 const uint32_t MODE_DEBOUNCE_MS   = 100;     // Selektor mode MAN-OFF-AUTO
@@ -249,10 +256,23 @@ void updateBuzzer() {
   }
 }
 
-// ── Servo ────────────────────────────────────────
+// ── Servo (gerak bertahap, non-blocking) ─────────
+// Sudut tidak langsung ditulis ke tujuan, tetapi dinaikkan/diturunkan sedikit setiap SERVO_STEP_MS
+// di updateServo(), sehingga kecepatan buka/tutup bisa diatur. loop() tetap berjalan selama palang
+// bergerak, dan perintah SERVO: baru (misal buka lagi saat IR 2 terhalang) langsung membalik arah
+// dari posisi saat itu. Buka = sudut naik (SERVO_CLOSE_ANGLE 0 -> SERVO_OPEN_ANGLE 79 di config.py).
 Servo gateServo;
 bool     servoAttached = false;
 uint32_t servoDetachAt = 0;
+float    servoPos      = -1.0f;  // Posisi yang terakhir ditulis (derajat); -1 = belum diketahui sejak boot
+int      servoTarget   = 0;      // Sudut tujuan dari perintah SERVO: terakhir
+uint32_t servoLastStep = 0;
+
+void servoWriteDeg(float deg) {
+  // writeMicroseconds memberi resolusi lebih halus daripada write() yang per 1 derajat
+  uint16_t us = SERVO_MIN_US + (uint16_t)((SERVO_MAX_US - SERVO_MIN_US) * deg / 180.0f + 0.5f);
+  gateServo.writeMicroseconds(us);
+}
 
 void moveServo(int angle) {
   angle = constrain(angle, 0, 180);
@@ -260,12 +280,35 @@ void moveServo(int angle) {
     gateServo.attach(PIN_SERVO, SERVO_MIN_US, SERVO_MAX_US);
     servoAttached = true;
   }
-  gateServo.write(angle);
-  servoDetachAt = millis() + SERVO_SETTLE_MS;
+  servoTarget = angle;
+  if (servoPos < 0) {
+    // Perintah pertama setelah boot: posisi palang belum diketahui. Langsung ke tujuan agar palang
+    // tidak lebih dulu ditarik ke posisi tebakan (misal turun ke 0 saat sebenarnya terbuka).
+    servoPos = angle;
+    servoWriteDeg(servoPos);
+    servoDetachAt = millis() + SERVO_SETTLE_MS;
+  }
+  servoLastStep = millis();
 }
 
 void updateServo() {
-  if (SERVO_DETACH_IDLE && servoAttached && (int32_t)(millis() - servoDetachAt) >= 0) {
+  uint32_t now = millis();
+
+  if (servoAttached && servoPos >= 0 && servoPos != servoTarget &&
+      now - servoLastStep >= SERVO_STEP_MS) {
+    float dt = (now - servoLastStep) / 1000.0f;
+    servoLastStep = now;
+    float speed = (servoTarget > servoPos) ? SERVO_SPEED_BUKA_DPS : SERVO_SPEED_TUTUP_DPS;
+    float step  = speed * dt;
+    float sisa  = servoTarget - servoPos;
+    if (fabsf(sisa) <= step) servoPos = servoTarget;
+    else                     servoPos += (sisa > 0 ? step : -step);
+    servoWriteDeg(servoPos);
+    if (servoPos == servoTarget) servoDetachAt = now + SERVO_SETTLE_MS;
+  }
+
+  if (SERVO_DETACH_IDLE && servoAttached && servoPos == servoTarget &&
+      (int32_t)(now - servoDetachAt) >= 0) {
     gateServo.detach();
     servoAttached = false;
   }
