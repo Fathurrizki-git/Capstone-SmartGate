@@ -562,8 +562,8 @@ void checkPcTimeout() {
     lcdWriteRow(0, "  MINI PC OFFLINE!  ");
     lcdWriteRow(1, "  HUBUNGI PETUGAS   ");
     if (LCD_ROWS >= 4) {
-      lcdWriteRow(2, "PALANG TIDAK BERUBAH");
-      lcdWriteRow(3, "       POSISI       ");
+      lcdWriteRow(2, "                    ");
+      lcdWriteRow(3, "                    ");
     }
   }
 }
@@ -589,7 +589,7 @@ void setup() {
   gateServo.setPeriodHertz(50);
   servoLoadPos();  // Baca posisi palang terakhir dari flash (palang tetap tidak digerakkan saat boot)
 
-  lcdLines[0] = padLine(" GERBANG KELUAR FT  ");
+  lcdLines[0] = padLine("   SMART GATE FT    ");
   lcdLines[1] = padLine("  UNTIRTA CILEGON   ");
   if (LCD_ROWS >= 4) {
     lcdLines[2] = padLine("  MENUNGGU MINI PC  ");

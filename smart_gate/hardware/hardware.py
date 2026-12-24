@@ -104,17 +104,17 @@ class LCDController:
             if self.rows <= 2:
                 self.display(title, line3)
             else:
-                self.display("GERBANG KELUAR FT", title, line3, line4)
+                self.display("SMART GATE FT", title, line3, line4)
         elif self.rows <= 2:
             self.display(
-                "GERBANG KELUAR",
-                "SCAN PLAT / RFID"
+                "SMART GATE",
+                "SCAN PLAT & RFID"
             )
         else:
             self.display(
-                " GERBANG KELUAR FT  ",
+                "SMART GATE FT",
                 "  UNTIRTA CILEGON   ",
-                "SCAN PLAT / TAP RFID",
+                "SCAN PLAT & TAP RFID",
                 "MOHON DEKATI PALANG "
             )
 

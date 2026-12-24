@@ -107,10 +107,10 @@ class SmartParkingExitGate:
 
         # Standby gerbang keluar
         self.hw.lcd.display(
-            " GERBANG KELUAR FT  ",
-            "  UNTIRTA CILEGON   ",
-            "SISTEM DUAL-AUTH OK ",
-            "  PALANG TERTUTUP   "
+            "SELAMAT DATANG",
+            "DI SMART GATE",
+            "FT UNTIRTA",
+            "CILEGON"
         )
         self.hw.close_gate()
         time.sleep(1.5)
@@ -325,7 +325,7 @@ class SmartParkingExitGate:
                 "! DATA TIDAK COCOK !",
                 f"PLAT: {plate[:14]}",
                 "KARTU BUKAN MILIKNYA",
-                "MOHON LAPOR SATPAM  "
+                "MOHON LAPOR PETUGAS"
             )
         elif reason == "DB_OFFLINE":
             print(f"\n>>> [AKSES DITOLAK \u26a0\ufe0f] DATABASE LOKAL TIDAK DAPAT DIAKSES: {plate}")
@@ -503,8 +503,8 @@ class SmartParkingExitGate:
         self.hw.lcd.display(
             "  SILAKAN MELINTAS  ",
             "   HATI-HATI JALAN  ",
-            "MENUJU SENSOR 2...  ",
-            "   PALANG TERBUKA   "
+            "",
+            ""
         )
 
         # -----------------------------------------------------------------
@@ -597,7 +597,7 @@ class SmartParkingExitGate:
         print("  [GERBANG] Palang berhasil ditutup kembali.")
 
         self.hw.lcd.display(
-            " GERBANG KELUAR FT  ",
+            "SMART GATE FT",
             "  UNTIRTA CILEGON   ",
             "  PALANG TERTUTUP   ",
             "    TERIMA KASIH    "
@@ -722,8 +722,8 @@ class SmartParkingExitGate:
             self.hw.lcd.display(
                 "  GAGAL AMBIL FOTO  ",
                 "PERIKSA WEBCAM USB  ",
-                "TEKAN TOMBOL MANUAL ",
-                "HUBUNGI PETUGAS     "
+                "HUBUNGI PETUGAS",
+                ""
             )
             self._hold(2.0)
             self.hw.lcd.display_standby()
@@ -745,9 +745,9 @@ class SmartParkingExitGate:
             self._publish_capture(frame, status="OCR_ERROR", message=str(err_msg)[:160], plate="", confidence=0.0)
             self.hw.lcd.display(
                 " GAGAL MEMBACA PLAT ",
-                "SISTEM ALPR ERROR   ",
-                "TEKAN TOMBOL MANUAL ",
-                "HUBUNGI PETUGAS     "
+                "SISTEM ALPR ERROR",
+                "HUBUNGI PETUGAS",
+                ""
             )
             self._hold(2.0)
             self.hw.lcd.display_standby()
@@ -760,8 +760,8 @@ class SmartParkingExitGate:
             self.hw.lcd.display(
                 "PLAT TIDAK TERBACA  ",
                 "DEKATKAN KENDARAAN  ",
-                "ATAU TEKAN TOMBOL   ",
-                "MANUAL OLEH PETUGAS "
+                "ATAU HUBUNGI",
+                "PETUGAS"
             )
             self._hold(2.0)
             self.hw.lcd.display_standby()
@@ -948,7 +948,7 @@ class SmartParkingExitGate:
                 "WAKTU TAP HABIS!    ",
                 "KARTU BELUM DI-TAP  ",
                 "VERIFIKASI GAGAL    ",
-                "TEKAN TOMBOL MANUAL "
+                ""
             )
             self.hw.buzzer_alert()
             self._hold(2.5)
