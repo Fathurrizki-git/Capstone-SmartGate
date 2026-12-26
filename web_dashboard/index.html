@@ -1709,7 +1709,7 @@ body.role-limited .hmi-hit{display:none}
     sort: { key: 'time', dir: 'desc' },
     filters: { q: '', cat: 'ALL' },
     vlManual: false,        // true = Manual Open Log (hanya log buka palang manual)
-    vlPick: null,           // null = 150 log terbaru; { day: Date awal hari, hour: null (semua jam) | 0-23 }
+    vlPick: null,           // null = semua log; { day: Date awal hari, hour: null (semua jam) | 0-23 }
     rvFilters: { q: '', cat: 'ALL', status: 'ALL' },
     alertFilter: 'all',
     route: null,
@@ -2557,28 +2557,38 @@ body.role-limited .hmi-hit{display:none}
   }
   // Log buka palang manual (push button / dashboard) dipisah ke Manual Open Log
   function isManualLog(l) { return l.method === 'MANUAL' || l.method === 'WEB_MANUAL'; }
-  var manualCache = { rows: [], at: 0, loading: false, loaded: false, error: false };
-  function ensureManualData() {
-    if (manualCache.loading || (manualCache.loaded && Date.now() - manualCache.at < 15000)) return;
-    manualCache.loading = true;
-    localApi('/api/logs?manual=1&limit=1000').then(function (r) {
-      manualCache = { rows: (r.logs || []).map(mapLogRow), at: Date.now(), loading: false, loaded: true, error: false };
+  // Mode "Semua": seluruh log per jenis (kendaraan / manual) diambil sendiri, bukan dari state.logs yang hanya
+  // berisi 150 log terbaru campuran (log manual ikut memakan kuota sehingga log kendaraan lama tidak tampil).
+  var VL_ALL_LIMIT = 20000; // sama dengan MAX_LOG_ROWS di gate_database.py
+  function newAllCache() { return { rows: [], at: 0, topId: null, loading: false, loaded: false, error: false }; }
+  var vlAll = { vehicle: newAllCache(), manual: newAllCache() };
+  function vlAllCache() { return state.vlManual ? vlAll.manual : vlAll.vehicle; }
+  function ensureAllData() {
+    var c = vlAllCache(), age = Date.now() - c.at, topId = state.logs[0] ? state.logs[0].id : null;
+    if (c.loading) return;
+    // Muat ulang saat ada log baru, selain itu tiap 60 dtk; setelah gagal dicoba lagi tiap 15 dtk
+    if (c.at && (c.error ? age < 15000 : c.topId === topId && age < 60000)) return;
+    c.loading = true;
+    localApi('/api/logs?manual=' + (state.vlManual ? 1 : 0) + '&limit=' + VL_ALL_LIMIT).then(function (r) {
+      c.rows = (r.logs || []).map(mapLogRow);
+      c.topId = topId; c.loaded = true; c.error = false;
     }).catch(function (err) {
-      console.warn('Gagal memuat Manual Open Log:', err);
-      manualCache.loading = false; manualCache.at = Date.now(); manualCache.error = !manualCache.loaded;
+      console.warn('Gagal memuat semua log:', err);
+      c.error = true;
     }).then(function () {
+      c.loading = false; c.at = Date.now();
       if (state.route === 'vehicle-log') renderVehicleLog();
     });
   }
   function vlSource() {
     var rows;
-    if (!state.vlPick) rows = state.vlManual ? manualCache.rows : state.logs;
+    if (!state.vlPick) rows = vlAllCache().rows;
     else rows = vlCache.key === vlPeriod(state.vlPick).key ? vlCache.rows : [];
     return rows.filter(function (l) { return isManualLog(l) === state.vlManual; });
   }
   function vlWaiting() {
     if (state.vlPick) return vlCache.key !== vlPeriod(state.vlPick).key;
-    return state.vlManual && !manualCache.loaded && !manualCache.error;
+    return !vlAllCache().loaded && !vlAllCache().error;
   }
   function setVlManual(on) {
     state.vlManual = !!on;
@@ -2586,7 +2596,7 @@ body.role-limited .hmi-hit{display:none}
     renderVehicleLog();
   }
   function ensureVlData() {
-    if (!state.vlPick) { if (state.vlManual) ensureManualData(); return; }
+    if (!state.vlPick) { ensureAllData(); return; }
     var p = vlPeriod(state.vlPick);
     // Periode yang masih berjalan di-refresh tiap 15 dtk; periode lampau cukup sekali
     var stale = vlCache.key !== p.key || (p.end.getTime() > Date.now() && Date.now() - vlCache.at > 15000);
@@ -2706,13 +2716,14 @@ body.role-limited .hmi-hit{display:none}
     var slice = rows.slice(startIdx, startIdx + per);
     $('#vl-body').innerHTML = slice.length
       ? slice.map(function (l, i) { return logRowHTML(l, startIdx + i + 1); }).join('')
-      : '<tr class="empty"><td colspan="9">' + (waiting ? 'Memuat data periode ini...'
+      : '<tr class="empty"><td colspan="9">' + (waiting ? (state.vlPick ? 'Memuat data periode ini...' : 'Memuat semua data...')
         : state.vlPick && vlCache.error ? 'Gagal memuat data periode ini. Coba lagi beberapa saat.'
-        : !state.vlPick && state.vlManual && manualCache.error ? 'Gagal memuat Manual Open Log. Coba lagi beberapa saat.'
+        : !state.vlPick && !vlAllCache().loaded && vlAllCache().error ? 'Gagal memuat data log. Coba lagi beberapa saat.'
         : state.vlManual ? 'Tidak ada log buka palang manual yang cocok dengan filter.'
         : 'Tidak ada data yang cocok dengan filter.') + '</td></tr>';
     $('#vl-info').textContent = (total ? ('Menampilkan ' + (startIdx + 1) + ' - ' + (startIdx + slice.length) + ' dari ' + total + ' data') : 'Menampilkan 0 data')
-      + (state.vlPick ? ' · ' + vlPeriodText(state.vlPick) : '');
+      + (state.vlPick ? ' · ' + vlPeriodText(state.vlPick)
+        : vlAllCache().rows.length >= VL_ALL_LIMIT ? ' · hanya ' + VL_ALL_LIMIT + ' log terbaru, pilih tanggal untuk log lebih lama' : '');
     var html = '<button type="button" data-page="' + (state.page - 1) + '"' + (state.page === 1 ? ' disabled' : '') + ' aria-label="Sebelumnya">&lsaquo;</button>';
     pageList(state.page, pages).forEach(function (p) {
       html += p === '...' ? '<span class="gap">...</span>'

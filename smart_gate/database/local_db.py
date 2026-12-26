@@ -271,10 +271,11 @@ class LocalDB:
     def list_logs(self, limit=150):
         return self._query("SELECT * FROM vehicle_logs ORDER BY created_at DESC, id DESC LIMIT %s", (int(limit),))
 
-    def list_manual_logs(self, limit=1000):
-        """Log buka palang manual terbaru (MANUAL_METHODS) — untuk Manual Open Log."""
-        return self._query("SELECT * FROM vehicle_logs WHERE method = ANY(%s) ORDER BY created_at DESC, id DESC LIMIT %s",
-                           (list(MANUAL_METHODS), int(limit)))
+    def list_logs_by_type(self, manual: bool, limit: int):
+        """Log terbaru satu jenis: buka palang manual (MANUAL_METHODS) atau log kendaraan — untuk mode "Semua" Vehicle Log."""
+        return self._query(
+            "SELECT * FROM vehicle_logs WHERE (COALESCE(method, '') = ANY(%s)) = %s "
+            "ORDER BY created_at DESC, id DESC LIMIT %s", (list(MANUAL_METHODS), bool(manual), int(limit)))
 
     def list_logs_range(self, since, until, limit=5000):
         """Semua log dalam rentang [since, until), terbaru dulu — untuk pemilih tanggal/jam Vehicle Log."""

@@ -56,6 +56,10 @@ def _vehicle_info(row: dict) -> dict:
     }
 
 
+# Batas baris mode "Semua" Vehicle Log (sama dengan VL_ALL_LIMIT di index.html)
+MAX_LOG_ROWS = 20000
+
+
 class GateDatabase:
     def __init__(self):
         self.local = LocalDB()
@@ -214,8 +218,8 @@ class GateDatabase:
     def list_logs(self, limit=150):
         return self.local.list_logs(min(max(int(limit), 1), 1000))
 
-    def list_manual_logs(self, limit=1000):
-        return self.local.list_manual_logs(min(max(int(limit), 1), 1000))
+    def list_logs_by_type(self, manual, limit=MAX_LOG_ROWS):
+        return self.local.list_logs_by_type(manual, min(max(int(limit), 1), MAX_LOG_ROWS))
 
     def list_logs_range(self, since, until):
         return self.local.list_logs_range(since, until)
