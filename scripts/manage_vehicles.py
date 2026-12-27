@@ -139,7 +139,7 @@ if __name__ == '__main__':
     parser.add_argument('--plate', type=str, help="Plat nomor kendaraan (contoh: B 1234 ABC)")
     parser.add_argument('--name', type=str, help="Nama pemilik kendaraan")
     parser.add_argument('--category', type=str, help="Kategori (STUDENT / LECTURER / ACADEMIC COMMUNITY / OTHERS)")
-    parser.add_argument('--type', type=str.capitalize, choices=VALID_VEHICLE_TYPES, help="Jenis kendaraan")
+    parser.add_argument('--type', type=str, choices=VALID_VEHICLE_TYPES, help="Jenis kendaraan")
     parser.add_argument('--nim', type=str, help="NIM atau NIP pemilik")
     parser.add_argument('--rfid', type=str, help="UID Kartu RFID USB (contoh: 0001234567)")
 

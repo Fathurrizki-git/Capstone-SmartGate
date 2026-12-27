@@ -19,7 +19,7 @@ import time
 import threading
 from collections import deque
 
-from smart_gate.database.gate_database import VALID_CATEGORIES, VALID_VEHICLE_TYPES, normalize_vehicle_type
+from smart_gate.database.gate_database import VALID_CATEGORIES, VALID_VEHICLE_TYPES
 
 # (jumlah, jendela detik)
 REGISTER_PER_IP = (5, 10 * 60)       # 5 pendaftaran / 10 menit / IP
@@ -141,10 +141,9 @@ def clean_category(raw) -> str:
 
 
 def clean_vehicle_type(raw) -> str:
-    vtype = normalize_vehicle_type(raw)
-    if vtype not in VALID_VEHICLE_TYPES:
+    if raw not in VALID_VEHICLE_TYPES:          # persis "Motor" / "Mobil" (sama dengan CHECK di database)
         raise ValueError("Jenis kendaraan wajib dipilih (Motor atau Mobil).")
-    return vtype
+    return raw
 
 
 def validate_registration(body: dict) -> dict:

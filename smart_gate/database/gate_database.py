@@ -22,14 +22,9 @@ from smart_gate.database.local_db import LocalDB, LocalDBError, normalize_plate,
 FALLBACK_LOG_FILE = os.path.join(PROJECT_ROOT, "logs", "log_gagal_db.jsonl")
 
 VALID_CATEGORIES = ("STUDENT", "LECTURER", "ACADEMIC COMMUNITY", "OTHERS")
-# Jenis kendaraan (kolom vehicle_type). Pilihan yang sama ada di index.html (#qreg-type) & register.html
+# Jenis kendaraan (kolom vehicle_type), ditulis persis sama dengan CHECK registered_vehicles_vehicle_type_check
+# di database. Pilihan yang sama ada di index.html (#qreg-type) & register.html; nilai lain ditolak, tidak dirapikan.
 VALID_VEHICLE_TYPES = ("Motor", "Mobil")
-
-
-def normalize_vehicle_type(raw) -> str:
-    """'MOTOR' / ' motor ' -> 'Motor' (penulisan sama dengan database). Nilai lain dikembalikan apa adanya."""
-    text = str(raw or "").strip()
-    return next((t for t in VALID_VEHICLE_TYPES if t.lower() == text.lower()), text)
 
 
 def _nim_key(nim_nip) -> str:
@@ -249,10 +244,10 @@ class GateDatabase:
         plate = (data.get("plate") or "").strip().upper()
         owner = (data.get("owner") or "").strip()
         category = (data.get("category") or "STUDENT").strip().upper()
-        vehicle_type = normalize_vehicle_type(data.get("vehicle_type"))   # kosong = nilai lama dipertahankan
+        vehicle_type = data.get("vehicle_type") or ""   # kosong = nilai lama dipertahankan
         rfid = clean_rfid(data.get("rfid_uid"))
-        if len(vehicle_type) > 50:
-            raise ValueError("Jenis kendaraan maksimal 50 karakter.")
+        if vehicle_type and vehicle_type not in VALID_VEHICLE_TYPES:
+            raise ValueError("Jenis kendaraan harus Motor atau Mobil.")
         if len(normalize_plate(plate)) < 3:
             raise ValueError("Plat nomor kendaraan wajib diisi dengan benar.")
         if len(owner) < 2:
