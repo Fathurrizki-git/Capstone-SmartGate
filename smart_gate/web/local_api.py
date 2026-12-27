@@ -301,5 +301,5 @@ def handle(handler, method: str, path: str, db):
     except LocalDBError as e:
         return send_json(handler, 503, {"error": f"Database lokal tidak dapat diakses: {e}"})
     except IntegrityError as e:
-        return send_json(handler, 409, {"error": "Data bentrok dengan data yang sudah ada (plat / RFID sudah terdaftar).",
+        return send_json(handler, 409, {"error": "Data bentrok dengan data yang sudah ada (plat sudah terdaftar).",
                                         "detail": str(e).splitlines()[0]})

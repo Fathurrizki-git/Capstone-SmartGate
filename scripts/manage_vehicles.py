@@ -88,7 +88,7 @@ def add_vehicle(plate=None, name=None, category=None, nim_nip=None, rfid=None, v
         print(f"\n[GAGAL] {e}")
         return
     except IntegrityError:
-        print(f"\n[GAGAL] Plat '{plate}' atau UID RFID sudah dipakai kendaraan lain.")
+        print(f"\n[GAGAL] Plat '{plate}' sudah dipakai kendaraan lain.")
         return
     except LocalDBError as e:
         print(f"\n[ERROR] Database lokal tidak dapat diakses: {e}")

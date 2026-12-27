@@ -458,7 +458,12 @@ body.role-limited .admin-only{display:none!important}
 .table.fixed{table-layout:fixed;min-width:1100px}
 .table.fixed th,.table.fixed td{overflow:hidden;text-overflow:ellipsis}
 .table.fixed td .plate{max-width:100%;white-space:normal;vertical-align:middle} /* plat tidak pernah dipotong "..." */
-#rv-table{min-width:1240px}
+/* Registered Vehicles: jumlah lebar <col> = min-width, sisa ruang dibagi rata sesuai proporsi, jadi muat tanpa geser di layar >= 1366px */
+#rv-table{min-width:940px}
+#rv-table th,#rv-table td{padding-left:8px;padding-right:8px}
+#rv-table td.wrap{overflow-wrap:anywhere}
+/* Layar lebih sempit: tabel bisa digeser, kolom AKSI menempel di kanan agar selalu terlihat */
+@media (max-width:1340px){#rv-table th:last-child,#rv-table tr:not(.empty) td:last-child{position:sticky;right:0;background:#07103a}}
 .table.fixed .conf{min-width:0}
 .table.fixed td.wrap{white-space:normal}
 .vl-manual-btn{margin-left:auto}
@@ -1118,7 +1123,7 @@ body.role-limited .hmi-hit{display:none}
 
         <div class="table-wrap">
           <table class="table fixed" id="rv-table">
-            <colgroup><col style="width:50px"><col style="width:165px"><col style="width:18%"><col style="width:13%"><col style="width:12%"><col style="width:17%"><col style="width:13%"><col style="width:16%"><col style="width:160px"></colgroup>
+            <colgroup><col style="width:36px"><col style="width:136px"><col style="width:136px"><col style="width:104px"><col style="width:84px"><col style="width:102px"><col style="width:104px"><col style="width:120px"><col style="width:118px"></colgroup>
             <thead>
               <tr>
                 <th>NO</th>
@@ -1931,13 +1936,15 @@ body.role-limited .hmi-hit{display:none}
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }
   function openLogModal(id) {
-    var l = null;
-    for (var i = 0; i < state.logs.length; i++) if (state.logs[i].id === id) { l = state.logs[i]; break; }
+    // Cari di 150 log terbaru + baris yang sedang tampil di Vehicle Log ("Semua" / tanggal tertentu / Manual Open Log)
+    var pool = {};
+    state.logs.concat(vlSource()).forEach(function (x) { pool[x.id] = x; });
+    var l = pool[id];
     if (!l) return;
     var titleEl = $('#modal-title');
     if (titleEl) titleEl.textContent = 'Detail Kendaraan';
 
-    var history = state.logs.filter(function (x) { return x.plate === l.plate; }).length;
+    var history = Object.keys(pool).filter(function (k) { return pool[k].plate === l.plate; }).length;
     openModal(
       '<div class="plate">' + esc(l.plate) + '</div>' +
       '<dl class="kv">' +
@@ -2811,7 +2818,7 @@ body.role-limited .hmi-hit{display:none}
           '<td class="wrap"><b>' + esc(v.owner) + '</b></td>' +
           '<td class="wrap">' + esc(v.category) + '</td>' +
           '<td class="wrap">' + esc(v.vehicle_type || '-') + '</td>' +
-          '<td title="' + esc(v.nim_nip || '-') + '">' + esc(v.nim_nip || '-') + '</td>' +
+          '<td class="wrap" title="' + esc(v.nim_nip || '-') + '">' + esc(v.nim_nip || '-') + '</td>' +
           '<td>' + (v.hasRfid ? esc(v.rfid_uid) : '<span class="muted">-</span>') + '</td>' +
           '<td class="wrap">' + rfidBadge + '</td>' +
           '<td>' +

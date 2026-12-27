@@ -32,6 +32,12 @@ def normalize_vehicle_type(raw) -> str:
     return next((t for t in VALID_VEHICLE_TYPES if t.lower() == text.lower()), text)
 
 
+def _nim_key(nim_nip) -> str:
+    """Kunci pembanding pemilik kartu: NIM/NIP tanpa beda huruf besar/kecil & spasi ('' / '-' = tidak ada)."""
+    key = str(nim_nip or "").strip().lower()
+    return "" if key == "-" else key
+
+
 def _unregistered(plate_text: str, rfid_uid: str = "", reason: str = "UNREGISTERED") -> dict:
     return {
         "verified": False,
@@ -104,8 +110,8 @@ class GateDatabase:
         """
         Verifikasi GANDA + Auto-Bind Tap Pertama:
         1. Plat terdaftar dan RFID cocok -> verified (reason = 'MATCH')
-        2. Plat terdaftar via Portal Mandiri (rfid_uid masih kosong) dan kartu belum dipakai plat lain
-           -> RFID otomatis diikat ke plat tersebut (reason = 'AUTO_BOUND')
+        2. Plat terdaftar via Portal Mandiri (rfid_uid masih kosong) dan kartu belum dipakai plat lain,
+           atau hanya dipakai plat lain milik NIM/NIP yang sama -> RFID otomatis diikat ke plat tersebut (reason = 'AUTO_BOUND')
         3. Plat terdaftar tetapi RFID salah / milik orang lain -> ditolak ('RFID_MISMATCH')
         4. Plat belum terdaftar -> ditolak ('UNREGISTERED'); database lokal mati -> ('DB_OFFLINE')
         """
@@ -124,8 +130,9 @@ class GateDatabase:
         # KASUS A: Kendaraan baru daftar mandiri (rfid_uid masih kosong) -> AUTO-BIND
         if not info["rfid_uid"]:
             try:
-                owner_of_card = self.local.find_vehicle_by_rfid(target_rfid)
-                if owner_of_card and owner_of_card["id"] != info["id"]:
+                conflict = self._card_conflict(target_rfid, info["nim_nip"], exclude_id=info["id"])
+                if conflict:
+                    print(f"  [WARN] Auto-Bind ditolak: {self._conflict_text(target_rfid, info['nim_nip'], conflict)}")
                     return {**result, "matched": False, "status": "TIDAK COCOK", "reason": "RFID_MISMATCH"}
                 self.local.bind_rfid(info["id"], target_rfid)
             except LocalDBError as e:
@@ -253,17 +260,35 @@ class GateDatabase:
         if category not in VALID_CATEGORIES:
             raise ValueError("Kategori harus STUDENT, LECTURER, ACADEMIC COMMUNITY, atau OTHERS.")
 
+        nim_nip = (data.get("nim_nip") or "").strip()
         if rfid:
-            card_owner = self.local.find_vehicle_by_rfid(rfid)
-            if card_owner and card_owner["plate_norm"] != normalize_plate(plate) \
-                    and str(card_owner["id"]) != str(vehicle_id or ""):
-                raise ValueError(f"Kartu RFID {rfid} sudah terdaftar pada plat {card_owner['plate']} ({card_owner['owner']}).")
+            conflict = self._card_conflict(rfid, nim_nip, exclude_id=vehicle_id, exclude_plate=plate)
+            if conflict:
+                raise ValueError(self._conflict_text(rfid, nim_nip, conflict))
 
         row = self.local.save_vehicle(
             {"plate": plate, "owner": owner, "category": category, "vehicle_type": vehicle_type,
-             "nim_nip": (data.get("nim_nip") or "").strip(), "rfid_uid": rfid},
+             "nim_nip": nim_nip, "rfid_uid": rfid},
             vehicle_id=vehicle_id)
         return row
+
+    def _card_conflict(self, rfid, nim_nip, exclude_id=None, exclude_plate=None):
+        """Kendaraan lain pemegang kartu `rfid` yang BUKAN milik NIM/NIP `nim_nip` (None = kartu boleh dipakai).
+        Satu kartu boleh untuk beberapa plat asalkan NIM/NIP-nya sama; NIM/NIP kosong tidak bisa berbagi kartu."""
+        key, skip_plate = _nim_key(nim_nip), normalize_plate(exclude_plate or "")
+        for row in self.local.list_vehicles_by_rfid(rfid):
+            if str(row["id"]) == str(exclude_id or "") or (skip_plate and row["plate_norm"] == skip_plate):
+                continue                                   # baris kendaraan ini sendiri
+            if not key or _nim_key(row["nim_nip"]) != key:
+                return row
+        return None
+
+    @staticmethod
+    def _conflict_text(rfid, nim_nip, row) -> str:
+        why = ("Isi NIM/NIP yang sama pada kedua kendaraan agar kartu bisa dipakai bersama."
+               if not _nim_key(nim_nip) or not _nim_key(row["nim_nip"])
+               else "Satu kartu hanya boleh dipakai kendaraan dengan NIM/NIP yang sama.")
+        return f"Kartu RFID {rfid} sudah terdaftar pada plat {row['plate']} ({row['owner']}). {why}"
 
     def register_public(self, values: dict):
         """Portal /register (sudah divalidasi public_api). None jika plat sudah terdaftar."""

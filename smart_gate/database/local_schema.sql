@@ -46,8 +46,26 @@ CREATE TABLE IF NOT EXISTS registered_vehicles (
   category VARCHAR(50) NOT NULL CHECK (category IN ('STUDENT', 'LECTURER', 'ACADEMIC COMMUNITY', 'OTHERS')),
   vehicle_type VARCHAR(50),                    -- jenis kendaraan (Motor / Mobil); NULL = belum diisi
   nim_nip VARCHAR(50),
-  rfid_uid VARCHAR(50) UNIQUE                  -- NULL = belum diikat (Auto-Bind saat tap pertama di gerbang)
+  rfid_uid VARCHAR(50)                         -- NULL = belum diikat (Auto-Bind saat tap pertama di gerbang).
+                                               -- Boleh sama di beberapa plat milik NIM/NIP yang sama (dicek gate_database.py)
 );
+
+-- Database lama: rfid_uid dulu UNIQUE (1 kartu = 1 plat). Sekarang 1 kartu boleh untuk beberapa kendaraan
+-- milik NIM/NIP yang sama, jadi constraint UNIQUE pada kolom itu dihapus (aman dijalankan ulang).
+DO $$
+DECLARE
+  c RECORD;
+BEGIN
+  FOR c IN
+    SELECT con.conname FROM pg_constraint con
+    JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+    WHERE con.conrelid = 'registered_vehicles'::regclass AND con.contype = 'u'
+      AND cardinality(con.conkey) = 1 AND a.attname = 'rfid_uid'
+  LOOP
+    EXECUTE format('ALTER TABLE registered_vehicles DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+END $$;
+CREATE INDEX IF NOT EXISTS idx_registered_vehicles_rfid ON registered_vehicles (rfid_uid);
 
 -- Database lama: tambah kolom jenis kendaraan (dilewati jika sudah dibuat lewat pgAdmin)
 ALTER TABLE registered_vehicles ADD COLUMN IF NOT EXISTS vehicle_type VARCHAR(50);

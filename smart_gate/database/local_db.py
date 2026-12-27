@@ -184,10 +184,11 @@ class LocalDB:
             "SELECT * FROM registered_vehicles WHERE plate_norm = %s",
             (normalize_plate(plate),), one=True)
 
-    def find_vehicle_by_rfid(self, rfid_uid: str):
+    def list_vehicles_by_rfid(self, rfid_uid: str):
+        """Semua kendaraan yang memakai kartu ini (satu kartu boleh untuk beberapa plat milik NIM/NIP yang sama)."""
         return self._query(
-            "SELECT * FROM registered_vehicles WHERE rfid_uid = %s",
-            (clean_rfid(rfid_uid),), one=True)
+            "SELECT * FROM registered_vehicles WHERE rfid_uid = %s ORDER BY id",
+            (clean_rfid(rfid_uid),))
 
     def list_vehicles(self):
         return self._query("SELECT * FROM registered_vehicles ORDER BY id DESC")
