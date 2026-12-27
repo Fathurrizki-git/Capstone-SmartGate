@@ -1571,6 +1571,15 @@ body.role-limited .hmi-hit{display:none}
       </div>
 
       <div>
+        <label for="qreg-type" style="display:block;font-size:12px;font-weight:600;margin-bottom:5px;color:#e2e8f0">Jenis Kendaraan *</label>
+        <select id="qreg-type" class="select" style="width:100%;height:42px" required>
+          <option value="">Pilih jenis kendaraan</option>
+          <option value="Motor">Motor</option>
+          <option value="Mobil">Mobil</option>
+        </select>
+      </div>
+
+      <div>
         <label for="qreg-name" style="display:block;font-size:12px;font-weight:600;margin-bottom:5px;color:#e2e8f0">Nama Lengkap Civitas *</label>
         <div class="input sm" style="height:42px">
           <input type="text" id="qreg-name" placeholder="Ketik nama lengkap pemilik kendaraan..." required>
@@ -2808,7 +2817,7 @@ body.role-limited .hmi-hit{display:none}
           '<td>' +
             '<div style="display:flex;gap:6px">' +
               '<button type="button" class="btn btn-ghost" style="padding:5px 10px;font-size:11px;border-radius:8px" data-act="edit-rv" data-id="' + v.id + '"' +
-                ' data-plate="' + esc(v.plate) + '" data-owner="' + esc(v.owner) + '" data-cat="' + esc(v.category) + '"' +
+                ' data-plate="' + esc(v.plate) + '" data-owner="' + esc(v.owner) + '" data-cat="' + esc(v.category) + '" data-vtype="' + esc(v.vehicle_type) + '"' +
                 ' data-nim="' + esc(v.nim_nip || '') + '" data-rfid="' + esc(v.hasRfid ? v.rfid_uid : '') + '">✏️ Edit</button>' +
               '<button type="button" class="btn btn-danger" style="padding:5px 10px;font-size:11px;border-radius:8px" data-act="del-rv" data-id="' + v.id + '" data-plate="' + esc(v.plate) + '" aria-label="Hapus kendaraan">🗑️</button>' +
             '</div>' +
@@ -4350,6 +4359,16 @@ body.role-limited .hmi-hit{display:none}
     $('#qreg-name').value = opts.owner || '';
     $('#qreg-nim').value = opts.nim_nip || '';
     $('#qreg-cat').value = opts.category || 'STUDENT';
+    // Nilai lain yang diketik di pgAdmin tetap ditampilkan apa adanya agar tidak hilang saat diedit
+    var typeEl = $('#qreg-type'), vtype = opts.vehicle_type || '';
+    $$('#qreg-type option[data-extra]').forEach(function (o) { o.remove(); });
+    typeEl.value = vtype;
+    if (typeEl.value !== vtype) {
+      var extra = new Option(vtype, vtype);
+      extra.dataset.extra = '1';
+      typeEl.add(extra);
+      typeEl.value = vtype;
+    }
     $('#qreg-open-gate').checked = openGateDefault;
 
     var banner = $('#qreg-auto-banner');
@@ -4406,11 +4425,17 @@ body.role-limited .hmi-hit{display:none}
     var owner = $('#qreg-name').value.trim();
     var nim = $('#qreg-nim').value.trim();
     var category = $('#qreg-cat').value || 'STUDENT';
+    var vehicleType = $('#qreg-type').value;
     var shouldOpenGate = $('#qreg-open-gate').checked;
 
     if (!plate || plate.length < 3) {
       toast('Plat nomor kendaraan wajib diisi dengan benar (contoh: A 1234 BCA).', 'error');
       $('#qreg-plate').focus();
+      return;
+    }
+    if (!vehicleType) {
+      toast('Jenis kendaraan wajib dipilih.', 'error');
+      $('#qreg-type').focus();
       return;
     }
     if (!owner || owner.length < 2) {
@@ -4428,6 +4453,7 @@ body.role-limited .hmi-hit{display:none}
       plate: plate,
       owner: owner,
       category: category,
+      vehicle_type: vehicleType,
       nim_nip: nim,
       rfid_uid: rfid
     };
@@ -4862,6 +4888,7 @@ body.role-limited .hmi-hit{display:none}
             plate: editBtn.dataset.plate,
             owner: editBtn.dataset.owner,
             category: editBtn.dataset.cat,
+            vehicle_type: editBtn.dataset.vtype,
             nim_nip: editBtn.dataset.nim,
             rfid: editBtn.dataset.rfid,
             openGate: false

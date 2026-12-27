@@ -1,7 +1,7 @@
 """
 API publik portal registrasi mandiri (/register) — TANPA login, terbuka ke internet lewat Cloudflare Tunnel.
 
-  POST /api/public/register  {plate, owner, category, nim_nip}  -> 201 {vehicle}   (409 jika plat sudah terdaftar)
+  POST /api/public/register  {plate, owner, category, vehicle_type, nim_nip}  -> 201 {vehicle}   (409 jika plat sudah terdaftar)
   POST /api/public/lookup    {q}  (plat atau NIM/NIP)            -> 200 {vehicle}   (404 jika tidak ada)
        Tanpa token ADMIN: nama & NIM/NIP disamarkan, tanpa id/UID kartu.
        Dengan header Authorization: Bearer <token ADMIN>: data lengkap (dipakai fitur Ganti Plat).
@@ -19,7 +19,7 @@ import time
 import threading
 from collections import deque
 
-from smart_gate.database.gate_database import VALID_CATEGORIES
+from smart_gate.database.gate_database import VALID_CATEGORIES, VALID_VEHICLE_TYPES, normalize_vehicle_type
 
 # (jumlah, jendela detik)
 REGISTER_PER_IP = (5, 10 * 60)       # 5 pendaftaran / 10 menit / IP
@@ -140,9 +140,17 @@ def clean_category(raw) -> str:
     return cat
 
 
+def clean_vehicle_type(raw) -> str:
+    vtype = normalize_vehicle_type(raw)
+    if vtype not in VALID_VEHICLE_TYPES:
+        raise ValueError("Jenis kendaraan wajib dipilih (Motor atau Mobil).")
+    return vtype
+
+
 def validate_registration(body: dict) -> dict:
     return {"plate": format_plate(body.get("plate")), "owner": clean_owner(body.get("owner")),
-            "category": clean_category(body.get("category")), "nim_nip": clean_nim(body.get("nim_nip"))}
+            "category": clean_category(body.get("category")),
+            "vehicle_type": clean_vehicle_type(body.get("vehicle_type")), "nim_nip": clean_nim(body.get("nim_nip"))}
 
 
 # ── Keluaran ───────────────────────────────────────
@@ -175,4 +183,4 @@ def vehicle_admin(row: dict) -> dict:
 def vehicle_registered(row: dict) -> dict:
     """Hasil pendaftaran untuk layar sukses (data yang baru saja diketik pendaftar sendiri)."""
     return {"plate": row["plate"], "owner": row["owner"], "category": row["category"],
-            "nim_nip": row["nim_nip"] or "", "rfid_active": bool(row["rfid_uid"])}
+            "vehicle_type": row["vehicle_type"] or "", "nim_nip": row["nim_nip"] or "", "rfid_active": bool(row["rfid_uid"])}

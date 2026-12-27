@@ -15,7 +15,7 @@ Endpoint (semua kecuali /api/login & /api/public/* wajib header  Authorization: 
   GET  /api/logs?manual=0|1&limit=20000                   -> {logs} semua log kendaraan (0) / buka palang manual (1)
   GET  /api/logs/trend?since=<ISO>&until=<ISO>            -> {times} (created_at kendaraan OUT, untuk Trendline)
   GET  /api/vehicles                                      -> {vehicles}
-  POST /api/vehicles         {id?, plate, owner, category, nim_nip, rfid_uid} -> {vehicle}
+  POST /api/vehicles         {id?, plate, owner, category, vehicle_type?, nim_nip, rfid_uid} -> {vehicle}
   POST /api/vehicles/delete  {id}
   POST /api/gate/open        {reason, plate}              -> palang dibuka langsung (tanpa internet)
   GET  /api/system/status                                 -> kondisi gerbang saat ini untuk halaman HMI

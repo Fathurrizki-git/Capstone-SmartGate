@@ -388,10 +388,31 @@ button,input,select{font-family:inherit}
             </div>
           </div>
 
+          <!-- Jenis Kendaraan -->
+          <div class="field">
+            <label><span>3. Jenis Kendaraan</span></label>
+            <div class="cat-grid">
+              <label class="cat-opt">
+                <input type="radio" name="vehicle_type" value="Motor">
+                <span class="cat-pill">
+                  <span>🏍️ Motor</span>
+                  <small>Roda Dua</small>
+                </span>
+              </label>
+              <label class="cat-opt">
+                <input type="radio" name="vehicle_type" value="Mobil">
+                <span class="cat-pill">
+                  <span>🚗 Mobil</span>
+                  <small>Roda Empat</small>
+                </span>
+              </label>
+            </div>
+          </div>
+
           <!-- Nama Lengkap -->
           <div class="field">
             <label for="reg-name">
-              <span>3. Nama Lengkap</span>
+              <span>4. Nama Lengkap</span>
               <small>Sesuai KTM / Kartu Pegawai</small>
             </label>
             <div class="input-wrap">
@@ -402,7 +423,7 @@ button,input,select{font-family:inherit}
           <!-- NIM / NIP -->
           <div class="field">
             <label for="reg-nim">
-              <span id="label-nim">4. NIM/NIP</span>
+              <span id="label-nim">5. NIM/NIP</span>
               <small>Wajib diisi</small>
             </label>
             <div class="input-wrap">
@@ -440,6 +461,10 @@ button,input,select{font-family:inherit}
           <div class="ticket-row">
             <span>Kategori</span>
             <b id="suc-cat">-</b>
+          </div>
+          <div class="ticket-row">
+            <span>Jenis Kendaraan</span>
+            <b id="suc-type">-</b>
           </div>
           <div class="ticket-row">
             <span>NIM / NIP</span>
@@ -740,6 +765,13 @@ button,input,select{font-family:inherit}
     var ownerName = ($('#reg-name').value || '').trim();
     var nimNip = ($('#reg-nim').value || '').trim();
 
+    var typeEl = document.querySelector('input[name="vehicle_type"]:checked');
+    if (!typeEl) {
+      showRegError('Jenis Kendaraan wajib dipilih (Motor atau Mobil).');
+      document.querySelector('input[name="vehicle_type"]').focus();
+      return;
+    }
+    var vehicleType = typeEl.value;
     if (!ownerName) {
       showRegError('Nama Lengkap wajib diisi.');
       $('#reg-name').focus();
@@ -759,12 +791,13 @@ button,input,select{font-family:inherit}
     try {
       // Server memvalidasi ulang & menolak plat yang sudah terdaftar (409)
       var reg = await callApi('/api/public/register', {
-        plate: fullPlate, owner: ownerName, category: category, nim_nip: nimNip
+        plate: fullPlate, owner: ownerName, category: category,
+        vehicle_type: vehicleType, nim_nip: nimNip
       });
       if (!reg.ok) {
         throw new Error(reg.data.error || ('Gagal menyimpan pendaftaran (HTTP ' + reg.status + ').'));
       }
-      var savedRow = reg.data.vehicle || { plate: fullPlate, owner: ownerName, category: category, nim_nip: nimNip };
+      var savedRow = reg.data.vehicle || { plate: fullPlate, owner: ownerName, category: category, vehicle_type: vehicleType, nim_nip: nimNip };
 
       // Tampilkan Layar Sukses
       $('#suc-plate').textContent = savedRow.plate || fullPlate;
@@ -772,6 +805,7 @@ button,input,select{font-family:inherit}
       //  #suc-guide-plate bawaan HTML sudah hilang setelah pendaftaran pertama -> jangan diakses langsung)
       $('#suc-name').textContent = savedRow.owner || ownerName;
       $('#suc-cat').textContent = savedRow.category || category;
+      $('#suc-type').textContent = savedRow.vehicle_type || vehicleType;
       $('#suc-nim').textContent = savedRow.nim_nip || nimNip;
 
       var hasRfid = Boolean(savedRow.rfid_active);

@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS registered_vehicles (
   plate_norm VARCHAR(20) GENERATED ALWAYS AS (UPPER(REGEXP_REPLACE(plate, '[^A-Za-z0-9]', '', 'g'))) STORED UNIQUE,
   owner VARCHAR(100) NOT NULL,
   category VARCHAR(50) NOT NULL CHECK (category IN ('STUDENT', 'LECTURER', 'ACADEMIC COMMUNITY', 'OTHERS')),
-  vehicle_type VARCHAR(50),                    -- jenis kendaraan (diisi lewat pgAdmin); NULL = belum diisi
+  vehicle_type VARCHAR(50),                    -- jenis kendaraan (Motor / Mobil); NULL = belum diisi
   nim_nip VARCHAR(50),
   rfid_uid VARCHAR(50) UNIQUE                  -- NULL = belum diikat (Auto-Bind saat tap pertama di gerbang)
 );

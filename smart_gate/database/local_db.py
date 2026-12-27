@@ -26,7 +26,7 @@ except ImportError:
     CONNECTION_ERRORS = ()
 
 SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "local_schema.sql")
-VEHICLE_FIELDS = ("plate", "owner", "category", "nim_nip", "rfid_uid")
+VEHICLE_FIELDS = ("plate", "owner", "category", "vehicle_type", "nim_nip", "rfid_uid")
 LOG_FIELDS = ("plate", "name", "category", "nim_nip", "status", "method", "direction", "confidence", "region", "rfid_uid")
 # Status log yang dihitung kendaraan keluar di Trendline: hanya palang yang benar-benar terbuka
 # (TERDAFTAR = plat + RFID cocok, MANUAL = buka manual). TIDAK COCOK / TIDAK TERDAFTAR / RFID TIMEOUT tidak dihitung.
@@ -200,6 +200,7 @@ class LocalDB:
         values = {k: data.get(k) for k in VEHICLE_FIELDS}
         values["rfid_uid"] = clean_rfid(values["rfid_uid"]) or None
         values["nim_nip"] = values["nim_nip"] or None
+        values["vehicle_type"] = values["vehicle_type"] or None   # None saat ubah data = jenis lama dipertahankan
 
         if vehicle_id is None:
             existing = self._query(
@@ -211,14 +212,15 @@ class LocalDB:
             row = self._query(
                 """UPDATE registered_vehicles
                    SET plate = %(plate)s, owner = %(owner)s, category = %(category)s, nim_nip = %(nim_nip)s,
+                       vehicle_type = COALESCE(%(vehicle_type)s, vehicle_type),
                        rfid_uid = %(rfid_uid)s, updated_at = NOW()
                    WHERE id = %(id)s RETURNING *""",
                 {**values, "id": vehicle_id}, one=True)
             if row:
                 return row
         return self._query(
-            """INSERT INTO registered_vehicles (plate, owner, category, nim_nip, rfid_uid)
-               VALUES (%(plate)s, %(owner)s, %(category)s, %(nim_nip)s, %(rfid_uid)s) RETURNING *""",
+            """INSERT INTO registered_vehicles (plate, owner, category, vehicle_type, nim_nip, rfid_uid)
+               VALUES (%(plate)s, %(owner)s, %(category)s, %(vehicle_type)s, %(nim_nip)s, %(rfid_uid)s) RETURNING *""",
             values, one=True)
 
     def register_vehicle(self, values: dict):
@@ -226,8 +228,8 @@ class LocalDB:
         Atomik (ON CONFLICT DO NOTHING), jadi dua pendaftaran plat sama bersamaan tidak saling menimpa.
         Mengembalikan baris baru, atau None jika plat sudah terdaftar."""
         return self._query(
-            """INSERT INTO registered_vehicles (plate, owner, category, nim_nip, rfid_uid)
-               VALUES (%(plate)s, %(owner)s, %(category)s, %(nim_nip)s, NULL)
+            """INSERT INTO registered_vehicles (plate, owner, category, vehicle_type, nim_nip, rfid_uid)
+               VALUES (%(plate)s, %(owner)s, %(category)s, %(vehicle_type)s, %(nim_nip)s, NULL)
                ON CONFLICT (plate_norm) DO NOTHING
                RETURNING *""",
             values, one=True)

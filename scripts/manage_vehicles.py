@@ -27,7 +27,7 @@ import argparse
 # (bisa dijalankan: python scripts/<nama>.py  atau  python -m scripts.<nama>)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from smart_gate.database.gate_database import GateDatabase, VALID_CATEGORIES
+from smart_gate.database.gate_database import GateDatabase, VALID_CATEGORIES, VALID_VEHICLE_TYPES
 from smart_gate.database.local_db import LocalDBError
 
 try:
@@ -61,7 +61,7 @@ def list_vehicles():
     print("=" * 98 + "\n")
 
 
-def add_vehicle(plate=None, name=None, category=None, nim_nip=None, rfid=None):
+def add_vehicle(plate=None, name=None, category=None, nim_nip=None, rfid=None, vehicle_type=None):
     # Mode interaktif jika argumen belum lengkap
     if not plate:
         print("\n=== REGISTRASI KENDARAAN CIVITAS BARU ===")
@@ -82,7 +82,8 @@ def add_vehicle(plate=None, name=None, category=None, nim_nip=None, rfid=None):
 
     try:
         row = _db().save_vehicle({"plate": plate, "owner": name, "category": category,
-                                  "nim_nip": nim_nip, "rfid_uid": rfid})
+                                  "nim_nip": nim_nip, "rfid_uid": rfid,
+                                  "vehicle_type": vehicle_type})
     except ValueError as e:
         print(f"\n[GAGAL] {e}")
         return
@@ -138,6 +139,7 @@ if __name__ == '__main__':
     parser.add_argument('--plate', type=str, help="Plat nomor kendaraan (contoh: B 1234 ABC)")
     parser.add_argument('--name', type=str, help="Nama pemilik kendaraan")
     parser.add_argument('--category', type=str, help="Kategori (STUDENT / LECTURER / ACADEMIC COMMUNITY / OTHERS)")
+    parser.add_argument('--type', type=str.capitalize, choices=VALID_VEHICLE_TYPES, help="Jenis kendaraan")
     parser.add_argument('--nim', type=str, help="NIM atau NIP pemilik")
     parser.add_argument('--rfid', type=str, help="UID Kartu RFID USB (contoh: 0001234567)")
 
@@ -146,7 +148,7 @@ if __name__ == '__main__':
     if args.list:
         list_vehicles()
     elif args.add:
-        add_vehicle(args.plate, args.name, args.category, args.nim, args.rfid)
+        add_vehicle(args.plate, args.name, args.category, args.nim, args.rfid, args.type)
     elif args.delete is not None:
         delete_vehicle(args.delete)
     elif args.logs:
