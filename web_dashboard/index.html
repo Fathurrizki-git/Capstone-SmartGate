@@ -457,7 +457,8 @@ body.role-limited .admin-only{display:none!important}
    dengan teks lengkap di tooltip (title) */
 .table.fixed{table-layout:fixed;min-width:1100px}
 .table.fixed th,.table.fixed td{overflow:hidden;text-overflow:ellipsis}
-.table.fixed td .plate{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+.table.fixed td .plate{max-width:100%;white-space:normal;vertical-align:middle} /* plat tidak pernah dipotong "..." */
+#rv-table{min-width:1240px}
 .table.fixed .conf{min-width:0}
 .table.fixed td.wrap{white-space:normal}
 .vl-manual-btn{margin-left:auto}
@@ -561,7 +562,7 @@ body.role-limited .admin-only{display:none!important}
 .cam-ctrl .btn{height:38px;padding:0 14px;font-size:13px}
 .cam-ctrl .seg button{display:inline-flex;align-items:center;gap:6px;padding:7px 14px}
 .cam-ctrl .seg button:disabled{opacity:.45;cursor:not-allowed}
-.cam-focus{display:flex;align-items:center;gap:10px;flex:1 1 240px;max-width:420px;height:38px;padding:0 14px;border-radius:14px;
+.cam-focus{display:flex;align-items:center;gap:10px;flex:0 1 240px;height:38px;padding:0 14px;border-radius:14px;
   background:rgba(26,31,55,.6);font-size:12px;color:var(--graygray-300);transition:opacity .15s}
 .cam-focus input[type=range]{flex:1;min-width:80px;accent-color:var(--blue);cursor:pointer}
 .cam-focus .v{min-width:40px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600;color:#fff}
@@ -569,7 +570,7 @@ body.role-limited .admin-only{display:none!important}
 .cam-focus.disabled input{cursor:not-allowed}
 #cam-refresh.busy svg{animation:camspin .9s linear infinite}
 @keyframes camspin{to{transform:rotate(360deg)}}
-@media (max-width:600px){.cam-ctrl{justify-content:stretch}.cam-focus{max-width:none}}
+@media (max-width:600px){.cam-ctrl{justify-content:stretch}.cam-focus{flex-grow:1}}
 .last-det{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}
 /* hasil snapshot sistem: kotak 1/2 lebar di bawah kamera (kiri) + data deteksi (kanan) */
 .cap-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px;align-items:stretch}
@@ -904,7 +905,7 @@ body.role-limited .hmi-hit{display:none}
           </div>
           <div class="table-wrap">
             <table class="table fixed">
-              <colgroup><col style="width:5%"><col style="width:10%"><col style="width:10%"><col style="width:15%"><col style="width:11%"><col style="width:11%"><col style="width:14%"><col style="width:13%"><col style="width:11%"></colgroup>
+              <colgroup><col style="width:5%"><col style="width:10%"><col style="width:10%"><col style="width:15%"><col style="width:165px"><col style="width:11%"><col style="width:14%"><col style="width:13%"><col style="width:11%"></colgroup>
               <thead><tr><th>NO</th><th>DATE</th><th>TIME</th><th>NAME</th><th>LICENSE PLATE</th><th>UID RFID</th><th>STATUS</th><th>CATEGORY</th><th>CONFIDENCE</th></tr></thead>
               <tbody id="dash-log"></tbody>
             </table>
@@ -989,7 +990,7 @@ body.role-limited .hmi-hit{display:none}
         </div>
         <div class="table-wrap">
           <table class="table fixed" id="vl-table">
-            <colgroup><col style="width:5%"><col style="width:10%"><col style="width:10%"><col style="width:15%"><col style="width:11%"><col style="width:11%"><col style="width:14%"><col style="width:13%"><col style="width:11%"></colgroup>
+            <colgroup><col style="width:5%"><col style="width:10%"><col style="width:10%"><col style="width:15%"><col style="width:165px"><col style="width:11%"><col style="width:14%"><col style="width:13%"><col style="width:11%"></colgroup>
             <thead><tr>
               <th data-sort="no">NO<span class="arr">&#9660;</span></th>
               <th data-sort="date">DATE<span class="arr">&#9660;</span></th>
@@ -1117,13 +1118,14 @@ body.role-limited .hmi-hit{display:none}
 
         <div class="table-wrap">
           <table class="table fixed" id="rv-table">
-            <colgroup><col style="width:4%"><col style="width:11%"><col style="width:15%"><col style="width:14%"><col style="width:17%"><col style="width:11%"><col style="width:16%"><col style="width:12%"></colgroup>
+            <colgroup><col style="width:50px"><col style="width:165px"><col style="width:18%"><col style="width:13%"><col style="width:12%"><col style="width:17%"><col style="width:13%"><col style="width:16%"><col style="width:160px"></colgroup>
             <thead>
               <tr>
                 <th>NO</th>
                 <th>LICENSE PLATE</th>
                 <th>OWNER NAME</th>
                 <th>CATEGORY</th>
+                <th>VEHICLE TYPE</th>
                 <th>NIM / NIP</th>
                 <th>UID RFID</th>
                 <th>STATUS KARTU RFID</th>
@@ -2788,7 +2790,7 @@ body.role-limited .hmi-hit{display:none}
     if (!tbody) return;
 
     if (!filtered.length) {
-      tbody.innerHTML = '<tr class="empty"><td colspan="8">Belum ada data kendaraan civitas yang cocok. Klik <b>Fast Registration Form</b> atau bagikan <b>QR Code Fast Registration</b>.</td></tr>';
+      tbody.innerHTML = '<tr class="empty"><td colspan="9">Belum ada data kendaraan civitas yang cocok. Klik <b>Fast Registration Form</b> atau bagikan <b>QR Code Fast Registration</b>.</td></tr>';
     } else {
       tbody.innerHTML = filtered.map(function (v, idx) {
         var rfidBadge = v.hasRfid
@@ -2799,6 +2801,7 @@ body.role-limited .hmi-hit{display:none}
           '<td><span class="plate" title="' + esc(v.plate) + '">' + esc(v.plate) + '</span></td>' +
           '<td class="wrap"><b>' + esc(v.owner) + '</b></td>' +
           '<td class="wrap">' + esc(v.category) + '</td>' +
+          '<td class="wrap">' + esc(v.vehicle_type || '-') + '</td>' +
           '<td title="' + esc(v.nim_nip || '-') + '">' + esc(v.nim_nip || '-') + '</td>' +
           '<td>' + (v.hasRfid ? esc(v.rfid_uid) : '<span class="muted">-</span>') + '</td>' +
           '<td class="wrap">' + rfidBadge + '</td>' +
@@ -4072,8 +4075,8 @@ body.role-limited .hmi-hit{display:none}
   function exportVehiclesCSV() {
     var rows = filteredVehicles();
     if (!rows.length) { toast('Tidak ada data untuk diekspor.', 'error'); return; }
-    saveCSV(['No', 'Plat Nomor', 'Nama Pemilik', 'Kategori', 'NIM/NIP', 'UID RFID', 'Status Kartu RFID'], rows.map(function (v, i) {
-      return [i + 1, v.plate, v.owner, v.category || '-', v.nim_nip || '-', v.rfid_uid || '-', v.hasRfid ? 'AKTIF' : 'MENUNGGU TAP PERTAMA'];
+    saveCSV(['No', 'Plat Nomor', 'Nama Pemilik', 'Kategori', 'Vehicle Type', 'NIM/NIP', 'UID RFID', 'Status Kartu RFID'], rows.map(function (v, i) {
+      return [i + 1, v.plate, v.owner, v.category || '-', v.vehicle_type || '-', v.nim_nip || '-', v.rfid_uid || '-', v.hasRfid ? 'AKTIF' : 'MENUNGGU TAP PERTAMA'];
     }), 'registered-vehicles-' + ymd(new Date()) + '.csv');
   }
   function exportCSV() {
@@ -4164,6 +4167,7 @@ body.role-limited .hmi-hit{display:none}
             plate: String(r.plate || ''),
             owner: String(r.owner || ''),
             nim_nip: String(r.nim_nip || ''),
+            vehicle_type: String(r.vehicle_type || '').trim(),
             rfid_uid: has ? uid : '',
             hasRfid: has
           });

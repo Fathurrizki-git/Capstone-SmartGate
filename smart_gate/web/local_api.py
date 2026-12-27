@@ -45,7 +45,7 @@ except ImportError:
     IntegrityError = ()
 
 MAX_BODY = 64 * 1024
-VEHICLE_KEYS = ("id", "plate", "owner", "category", "nim_nip", "rfid_uid", "created_at", "updated_at")
+VEHICLE_KEYS = ("id", "plate", "owner", "category", "vehicle_type", "nim_nip", "rfid_uid", "created_at", "updated_at")
 LOG_KEYS = ("id", "created_at", "plate", "name", "category", "nim_nip", "status", "method",
             "direction", "confidence", "region", "client_uuid", "rfid_uid")
 
