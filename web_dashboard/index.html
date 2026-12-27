@@ -1092,7 +1092,10 @@ body.role-limited .hmi-hit{display:none}
             <div class="card-title">Daftar Kendaraan &amp; Kartu RFID Civitas</div>
             <div class="card-sub">Data real-time dari database PostgreSQL Mini PC</div>
           </div>
-          <button type="button" class="btn btn-ghost" id="rv-refresh">Segarkan Data</button>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button type="button" class="btn btn-ghost" id="rv-refresh">Segarkan Data</button>
+            <button type="button" class="btn btn-green" id="rv-export-csv"><img src="img/CSV-element-1.png" width="20" height="20" alt="" style="vertical-align:middle;object-fit:contain" onerror="this.style.display='none'"><span>Export CSV</span></button>
+          </div>
         </div>
 
         <div class="toolbar">
@@ -2746,6 +2749,26 @@ body.role-limited .hmi-hit{display:none}
     $('#vl-per').value = String(state.perPage);
   }
 
+  // Kendaraan sesuai pencarian & filter (dipakai tabel dan Export CSV)
+  function filteredVehicles() {
+    var f = state.rvFilters;
+    var q = (f.q || '').trim().toLowerCase();
+    var qNorm = q.replace(/\s+/g, '');
+
+    return (state.vehicles || []).filter(function (v) {
+      if (f.cat !== 'ALL' && v.category !== f.cat) return false;
+      if (f.status === 'ACTIVE' && !v.hasRfid) return false;
+      if (f.status === 'PENDING' && v.hasRfid) return false;
+      if (q) {
+        var matchPlate = v.plate.toLowerCase().replace(/\s+/g, '').indexOf(qNorm) !== -1;
+        var matchOwner = v.owner.toLowerCase().indexOf(q) !== -1;
+        var matchNim = v.nim_nip.toLowerCase().indexOf(q) !== -1;
+        var matchRfid = v.rfid_uid.toLowerCase().indexOf(q) !== -1;
+        if (!matchPlate && !matchOwner && !matchNim && !matchRfid) return false;
+      }
+      return true;
+    });
+  }
   function renderRegisteredVehicles() {
     var all = state.vehicles || [];
     var activeCount = all.filter(function (v) { return v.hasRfid; }).length;
@@ -2760,24 +2783,7 @@ body.role-limited .hmi-hit{display:none}
     if ($('#rv-pending')) $('#rv-pending').textContent = pendingCount;
     if ($('#rv-breakdown')) $('#rv-breakdown').textContent = nStu + ' / ' + nLec + ' / ' + nCiv + ' / ' + nOth;
 
-    var f = state.rvFilters;
-    var q = (f.q || '').trim().toLowerCase();
-    var qNorm = q.replace(/\s+/g, '');
-
-    var filtered = all.filter(function (v) {
-      if (f.cat !== 'ALL' && v.category !== f.cat) return false;
-      if (f.status === 'ACTIVE' && !v.hasRfid) return false;
-      if (f.status === 'PENDING' && v.hasRfid) return false;
-      if (q) {
-        var matchPlate = v.plate.toLowerCase().replace(/\s+/g, '').indexOf(qNorm) !== -1;
-        var matchOwner = v.owner.toLowerCase().indexOf(q) !== -1;
-        var matchNim = v.nim_nip.toLowerCase().indexOf(q) !== -1;
-        var matchRfid = v.rfid_uid.toLowerCase().indexOf(q) !== -1;
-        if (!matchPlate && !matchOwner && !matchNim && !matchRfid) return false;
-      }
-      return true;
-    });
-
+    var filtered = filteredVehicles();
     var tbody = $('#rv-body');
     if (!tbody) return;
 
@@ -4053,21 +4059,34 @@ body.role-limited .hmi-hit{display:none}
     document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
   }
+  function saveCSV(header, rows, filename) {
+    var cell = function (v) {
+      v = String(v);
+      if (/^([=+@\t\r]|-.)/.test(v)) v = "'" + v; // isian portal /register tidak boleh jalan sebagai rumus di Excel
+      return /[",\n\r;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    };
+    var lines = [header].concat(rows).map(function (r) { return r.map(cell).join(','); });
+    downloadBlob(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), filename);
+    toast(rows.length + ' baris berhasil diekspor ke CSV.', 'success');
+  }
+  function exportVehiclesCSV() {
+    var rows = filteredVehicles();
+    if (!rows.length) { toast('Tidak ada data untuk diekspor.', 'error'); return; }
+    saveCSV(['No', 'Plat Nomor', 'Nama Pemilik', 'Kategori', 'NIM/NIP', 'UID RFID', 'Status Kartu RFID'], rows.map(function (v, i) {
+      return [i + 1, v.plate, v.owner, v.category || '-', v.nim_nip || '-', v.rfid_uid || '-', v.hasRfid ? 'AKTIF' : 'MENUNGGU TAP PERTAMA'];
+    }), 'registered-vehicles-' + ymd(new Date()) + '.csv');
+  }
   function exportCSV() {
     var rows = filteredLogs();
     if (!rows.length) { toast('Tidak ada data untuk diekspor.', 'error'); return; }
-    var cell = function (v) { v = String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    var lines = [['No', 'Tanggal', 'Waktu', 'Nama', 'Plat Nomor', 'UID RFID', 'Kategori', 'NIM/NIP', 'Status', 'Confidence (%)'].join(',')];
-    rows.forEach(function (l, i) {
-      var d = l.ts;
-      lines.push([i + 1, d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()), fmtHMS(d), logName(l), l.plate, logUid(l) || '-', logCategory(l), l.nim_nip || '-', l.status || 'TERDAFTAR', l.conf].map(cell).join(','));
+    var data = rows.map(function (l, i) {
+      return [i + 1, ymd(l.ts), fmtHMS(l.ts), logName(l), l.plate, logUid(l) || '-', logCategory(l), l.nim_nip || '-', l.status || 'TERDAFTAR', l.conf];
     });
-    var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     var n = new Date();
     if (state.vlPick) n = vlPeriod(state.vlPick).start;
-    downloadBlob(blob, (state.vlManual ? 'manual-open-log-' : 'vehicle-log-') + n.getFullYear() + '-' + pad2(n.getMonth() + 1) + '-' + pad2(n.getDate())
+    saveCSV(['No', 'Tanggal', 'Waktu', 'Nama', 'Plat Nomor', 'UID RFID', 'Kategori', 'NIM/NIP', 'Status', 'Confidence (%)'], data,
+      (state.vlManual ? 'manual-open-log-' : 'vehicle-log-') + ymd(n)
       + (state.vlPick && state.vlPick.hour != null ? '_' + pad2(state.vlPick.hour) + '00' : '') + '.csv');
-    toast(rows.length + ' baris berhasil diekspor ke CSV.', 'success');
   }
 
   /* =========================================================
@@ -4823,6 +4842,7 @@ body.role-limited .hmi-hit{display:none}
         renderRegisteredVehicles();
       });
     }
+    if ($('#rv-export-csv')) $('#rv-export-csv').addEventListener('click', exportVehiclesCSV);
     if ($('#rv-refresh')) {
       $('#rv-refresh').addEventListener('click', async function () {
         await loadVehicles();
